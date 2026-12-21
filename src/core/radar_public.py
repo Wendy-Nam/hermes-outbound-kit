@@ -1,10 +1,12 @@
 """Public SW demand forecasts and council re-entrustment bills."""
 from __future__ import annotations
 
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html import unescape
 from html.parser import HTMLParser
+from itertools import zip_longest
 import json
 import re
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -138,7 +140,8 @@ def _forecast_rows(page, keyword, year, category, release, as_of):
             continue
         fields = ("발주시기", "발주여부", "사업유형", "발주처구분") if not purchase else (
             "구분", "구매처구분", "발주여부")
-        facts = [f"{label} {row[label]}" for label in fields if row.get(label)]
+        facts = [f"{'예보상 ' if label == '발주여부' else ''}{label} {row[label]}"
+                 for label in fields if row.get(label)]
         if purchase:
             quarters = [f"{q}분기" for q in range(1, 5) if re.fullmatch(
                 r"[1-9][\d,]*", row.get(f"{q}분기금액", ""))]
@@ -154,7 +157,7 @@ def _forecast_rows(page, keyword, year, category, release, as_of):
             "company": name, "title": title, "date": "", "stage": f"{year}년 공공SW 수요예보",
             "evidence_url": _forecast_url(release, category, title),
             "quote": " · ".join([name, title, *facts])[:330],
-            "next_step": "나라장터에서 같은 사업의 최신 발주계획·사전규격·공고를 확인합니다.",
+            "next_step": "예보의 발주여부는 발표 당시 기준입니다. 현재 입찰 여부는 나라장터와 발주기관의 최신 공고에서 확인하세요.",
             "status": "review" if planned_window_passed or phase not in {"", "미발주"} else "watch",
         }
         if detail and not re.search(r"@|\d{2,4}-\d{3,4}-\d{4}", detail):
@@ -185,9 +188,10 @@ def software(terms: list[str], limit: int, as_of: date) -> tuple[list[dict], lis
     hw = any(re.search(r"장비|서버|하드웨어|네트워크|스토리지|ICT", t, re.I) for t in queries)
     categories = (2, 4) if hw else (4, 3)
     jobs = [(year, category, term, release, _forecast_url(release, category, term))
-            for year, release in releases.items() for term in queries[:2] for category in categories]
+            for year, release in releases.items() for term in queries for category in categories]
     pages = dict(_collect_queries([j[-1] for j in jobs]))
-    records, seen, failures = [], set(), 0
+    ranked = defaultdict(lambda: defaultdict(list))
+    seen, failures = set(), 0
     for year, category, term, release, url in jobs:
         try:
             if not pages[url]:
@@ -201,9 +205,14 @@ def software(terms: list[str], limit: int, as_of: date) -> tuple[list[dict], lis
             if re.search(r"@|\d{2,4}-\d{3,4}-\d{4}", row["quote"]):
                 continue
             if key not in seen:
-                records.append(row)
+                priority = (row["status"] != "watch", year == as_of.year)
+                ranked[priority][term].append(row)
                 seen.add(key)
-    records.sort(key=lambda r: (r["status"] != "watch", r["stage"].startswith(str(as_of.year)+"년")))
+    # Share slots among terms within each priority instead of exhausting the first term.
+    records = []
+    for priority in sorted(ranked):
+        for batch in zip_longest(*(ranked[priority][term] for term in queries)):
+            records.extend(row for row in batch if row is not None)
     warnings = [f"공공SW 수요예보 검색 {failures}건이 열람 또는 표 확인에 실패했습니다."] if failures else []
     return records[:limit], warnings
 

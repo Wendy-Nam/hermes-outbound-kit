@@ -118,7 +118,8 @@ def _record(row, as_of, review):
     if row.get("date"):
         dates.append(f'자료 날짜 {_text(row["date"])}')
     if row.get("deadline"):
-        dates.append(f'원문 마감일 {_text(row["deadline"])}')
+        label = "공고 유효기간 종료일" if row.get("role") == "anonymous" else "원문 마감일"
+        dates.append(f'{label} {_text(row["deadline"])}')
     details = " · ".join(filter(None, [_text(row.get("stage")), *dates]))
     pending = ' <span class="tag pending">판단 대기</span>' if review == "pending" else ""
     source = _source(row.get("evidence_url")) or '<span class="meta">표시 가능한 원문 링크 없음</span>'

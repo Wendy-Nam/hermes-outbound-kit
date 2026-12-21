@@ -198,9 +198,16 @@ def _een_record(page, url, terms, countries, as_of):
         r"\b(?:EU(?:-based)?|European|Europe-based) (?:contract )?(?:manufacturer|supplier|producer)\b"
         r"|\b(?:within (?:the )?EU only|(?:the )?EU[- ]based only)\b",
         title + " " + summary, re.I)
-    if preferred or restricted:
-        eligibility += " 본문에서 유럽 생산·공급 조건도 확인하세요."
-    status = "closed" if end < as_of else "watch" if eligible and not restricted else "review"
+    local_rule = re.search(
+        r"\b(?:manufactur(?:e|ed|ing)|produc(?:e|ed|tion)|made|factory|facilities)\b"
+        r"[^.]{0,48}\b(?:Europe|European Union|EU)\b",
+        " ".join(fields.get(k, "") for k in ("Full Description", "Short Summary",
+            "Technical Specification or Expertise Sought", "Expected Role of a Partner")), re.I)
+    if preferred or restricted or local_rule:
+        eligibility += " 유럽 생산 또는 공급 관련 문구가 있습니다. 필수 조건인지 원문을 확인하세요."
+    else:
+        eligibility += " 유럽 현지 생산 의무는 미확인입니다."
+    status = "closed" if end < as_of else "watch" if eligible and not (restricted or local_rule) else "review"
     return dict(company=f"익명 기업 ({reference})", country=country, title=title,
                 stage=f"{profile} · 협력 요청", quote=quote[:390], date=start.isoformat(),
                 deadline=end.isoformat(), evidence_url=url, role="anonymous", status=status,

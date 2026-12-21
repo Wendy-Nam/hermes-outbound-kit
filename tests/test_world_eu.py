@@ -57,6 +57,15 @@ class TestWorldEU(unittest.TestCase):
                                       ["blister packs"], ["DK"], NOW)
         self.assertEqual(record["status"], "watch")
 
+    def test_participation_and_manufacturing_location_are_distinct(self):
+        page = EEN_DOC.replace("North Korea", "South Korea")
+        row = world_eu._een_record(page, EEN_URL, ["blister packs"], ["DK"], NOW)
+        self.assertIn("생산 의무는 미확인", row["details"])
+        page = page.replace("</dl>", "<dt>Full Description</dt><dd>Must be made in Europe.</dd></dl>")
+        row = world_eu._een_record(page, EEN_URL, ["blister packs"], ["DK"], NOW)
+        self.assertEqual(row["status"], "review")
+        self.assertIn("필수 조건인지", row["details"])
+
     def test_een_scope_uses_country_entries_and_keeps_buyer_requirements(self):
         for country in ("Democratic People's Republic of Korea", "Korea, Democratic People's Republic of"):
             page = EEN_DOC.replace("North Korea", country)

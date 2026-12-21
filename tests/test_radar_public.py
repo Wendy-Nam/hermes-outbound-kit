@@ -52,7 +52,38 @@ class PublicSourceTests(unittest.TestCase):
         self.assertEqual(records[0]["company"], "예시기관")
         self.assertEqual(records[0]["amount_won"], 100000000)
         self.assertIn("2027년", records[0]["stage"])
+        self.assertIn("예보상 발주여부 미발주", records[0]["quote"])
+        self.assertIn("발표 당시 기준", records[0]["next_step"])
         self.assertIn("민원 자동분류", parse_qs(urlsplit(records[0]["evidence_url"]).query)["searchKeyword"])
+
+    def test_software_keeps_results_from_each_search_term(self):
+        releases = """<nav class="demand-year-tabs">
+        <a href="/demandForecastList.do?sheetIndex=4&amp;releaseId=9002"><span>2027년</span></a>
+        <a href="/demandForecastList.do?sheetIndex=4&amp;releaseId=9001"><span>2026년</span></a>
+        </nav>"""
+        terms = ["생성형 AI", "상담 자동화", "정보화전략계획"]
+        searched = set()
+
+        def fixture(url):
+            if url == source.FORECAST:
+                return releases
+            params = parse_qs(urlsplit(url).query)
+            term = params["searchKeyword"][0]
+            searched.add(term)
+            if params["sheetIndex"] == ["3"]:
+                return "검색 결과 0건"
+            row = forecast(("기관명", "사업명", "발주시기", "발주여부"),
+                           ("예시시", f"{term} A", "1분기", "미발주"))
+            return row.replace("</tbody>", f"<tr><td>예시시</td><td>{term} B</td>"
+                               f"<td>1분기</td><td>미발주</td></tr></tbody>")
+
+        with patch.object(source, "_get", side_effect=fixture):
+            records, warnings = source.software(terms, 3, DAY)
+
+        self.assertEqual(warnings, [])
+        self.assertEqual(searched, set(terms))
+        self.assertEqual([r["title"] for r in records], [f"{term} A" for term in terms])
+        self.assertTrue(all(r["stage"].startswith("2027년") for r in records))
 
     def test_past_forecast_window_needs_current_status_review(self):
         row = forecast(("기관명", "사업명", "발주시기", "발주여부"),

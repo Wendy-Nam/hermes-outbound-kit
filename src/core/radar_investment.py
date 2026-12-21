@@ -153,7 +153,8 @@ def _parse_filing(html: str, url: str, terms: list[str], as_of: date) -> tuple[s
             "stage": "공시된 시설투자 계획",
             "status": status,
             "amount_won": amount_won,
-            "details": f"공시상 예정 시기 {period}." if period else "공시 표에서 예정 시기를 확인하지 못했습니다.",
+            "details": (f"공시상 예정 시기 {period}." if period else "공시 표에 예정 시기가 없습니다.")
+                       + f" {day.isoformat()} 공시 기준이며 실제 사업장과 집행 여부는 별도 확인이 필요합니다.",
             "next_step": "최신 정정공시와 분기보고서에서 집행 여부를 확인한 뒤 미발주 설비와 담당 공정을 확인하세요.",
         })
     return issuer, rows
@@ -185,15 +186,48 @@ def collect(terms: list[str], limit: int, as_of: date) -> tuple[list[dict], list
             failures += 1
     records = []
     issuers = set()
+    checked = {}
+    issuer_checks = 0
+
+    def read(url):
+        nonlocal failures
+        if url not in checked:
+            try:
+                checked[url] = _parse_filing(text(fetch(url)), url, terms, as_of)
+            except (ValueError, OSError):
+                failures += 1
+                checked[url] = "", []
+        return checked[url]
+
     for url in sorted(candidates, key=candidates.__getitem__, reverse=True)[:12]:
-        try:
-            issuer, parsed = _parse_filing(text(fetch(url)), url, terms, as_of)
-        except (ValueError, OSError):
-            failures += 1
+        issuer, parsed = read(url)
+        if not issuer or issuer in issuers:
             continue
-        if issuer and issuer not in issuers:
-            issuers.add(issuer)
-            records.extend(parsed[:limit - len(records)])
+        issuers.add(issuer)
+        if not parsed:
+            continue
+        # Equipment keywords often only surface a superseded filing. Search the
+        # issuer separately, but a later filing can describe a different project.
+        if issuer_checks < 4:
+            issuer_checks += 1
+            query = f'site:kind.krx.co.kr/external "{issuer}" 투자설명서 정정'
+            try:
+                filings = dict(filing for link, _ in search(query, limit=20)
+                               if (filing := filing_url(link)) and candidates[url] < filing[1] <= as_of)
+                for newer in sorted(filings, key=filings.__getitem__, reverse=True)[:4]:
+                    newer_issuer, newer_rows = read(newer)
+                    if newer_issuer != issuer:
+                        continue
+                    if {r["title"] for r in parsed} & {r["title"] for r in newer_rows}:
+                        parsed = newer_rows
+                    else:
+                        for row in parsed:
+                            row.update(status="review", revision_unverified=True,
+                                       next_step="후속 공시와 동일한 사업인지 확인할 때까지 제안을 보류하세요. " + newer)
+                    break
+            except (ValueError, OSError):
+                failures += 1
+        records.extend(parsed[:limit - len(records)])
         if len(records) >= limit:
             break
     warnings = [f"KIND 공시 일부를 확인하지 못했습니다({failures}건)."] if failures else []

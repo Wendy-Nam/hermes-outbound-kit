@@ -60,6 +60,32 @@ class TestRadarInvestment(unittest.TestCase):
         self.assertEqual(result, [])
         self.assertEqual(warnings, [])
 
+    def test_issuer_search_replaces_older_amount(self):
+        revised = document([(*LINES[0][:3], "12,000")])
+
+        def search(query, limit):
+            return [(LATEST, "정정 투자설명서")] if '"한빛소재"' in query else [(OLDER, "초기 공시")]
+
+        with patch("radar_web.search", side_effect=search), patch(
+            "radar_web.fetch", side_effect=lambda url: (revised if url == LATEST else document(LINES)).encode()
+        ):
+            result, warnings = collect(["반도체"], 5, EFFECTIVE)
+        self.assertEqual(warnings, [])
+        self.assertEqual([row["evidence_url"] for row in result], [LATEST])
+        self.assertEqual(result[0]["amount_won"], 12_000_000_000)
+
+    def test_unrelated_followup_does_not_become_the_source_of_the_quote(self):
+        def search(query, limit):
+            return [(LATEST if '"한빛소재"' in query else OLDER, "공시")]
+        other = document([("신축 공장", "기초 공사", "2027년 1분기", "3,500")])
+        with patch("radar_web.search", side_effect=search), patch(
+            "radar_web.fetch", side_effect=lambda url: (other if url == LATEST else document(LINES)).encode()
+        ):
+            result, _ = collect(["반도체"], 5, EFFECTIVE)
+        self.assertEqual(result[0]["evidence_url"], OLDER)
+        self.assertTrue(result[0]["revision_unverified"])
+        self.assertIn(LATEST, result[0]["next_step"])
+
     def test_missing_column_or_unit_cannot_become_amount(self):
         for detail in (
             document(LINES).replace("<th>금액</th>", "<th>공정번호</th>"),

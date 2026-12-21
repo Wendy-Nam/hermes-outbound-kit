@@ -37,6 +37,29 @@ class DraftInputTest(unittest.TestCase):
         self.assertEqual(resolved, self.home)
         self.assertEqual([row["lead"] for row in allowed], ["Allowed Retail"])
 
+    def test_forecast_and_equipment_inquiries_preserve_the_original_quote(self):
+        path = self.root / "review.json"
+        channels = [{"id": key, "rows": [dict(company="발주기관", ref=i, title=title, quote=title,
+                     stage=stage, evidence_url="https://example.org/source")]}
+                    for i, (key, title, stage) in enumerate([
+                        ("investment", "홀가공 · 드릴 외 장비", "투자 계획"),
+                        ("software", "시스템 구축", "2027년 공공SW 수요예보")])]
+        path.write_text(json.dumps(dict(product=self.config["product"], review_state="reviewed",
+                                        channels=channels)), encoding="utf-8")
+        _, rows = draft_inputs.prepare(self.config, path, None, self.home)
+        self.assertEqual(rows[0]["detail"], "홀가공")
+        self.assertIn("드릴 외 장비", rows[0]["evidence_excerpt"])
+        self.assertIn("사양서", rows[0]["question"])
+        self.assertIn("수요예보", rows[1]["site"])
+        self.assertIn("공고", rows[1]["question"])
+        _, custom = draft_inputs.prepare(dict(self.config, sender_cta="맞춤 질문"), path, None, self.home)
+        self.assertEqual(custom[0]["question"], "맞춤 질문")
+        channels[0]["rows"][0]["revision_unverified"] = True
+        path.write_text(json.dumps(dict(product=self.config["product"], review_state="reviewed",
+                                        channels=channels[:1])), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "보류"):
+            draft_inputs.prepare(self.config, path, None, self.home)
+
     def test_explicit_home_and_install_home_take_precedence(self):
         explicit = self.root / "explicit"
         with patch.dict("os.environ", {"HERMES_HOME": str(self.home)}):

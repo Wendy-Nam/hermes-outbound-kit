@@ -49,6 +49,43 @@ class OverseasDiscoveryTest(unittest.TestCase):
             code = outbound.main(["overseas", "discover", *args])
         return code, json.loads(output.getvalue())
 
+    def test_anonymous_inquiry_is_separate_from_direct_outreach(self):
+        import distributor_finder as finder
+        from world_report import render
+        row = record("익명 기업 (BRCZ20261110001)", date=date.today().isoformat(),
+                     deadline=(date.today()+timedelta(days=20)).isoformat(),
+                     evidence_url="https://een.ec.europa.eu/partnering-opportunities/short-request")
+        with patch.dict(world.COLLECT, {"een": lambda *a: ([row], [])}):
+            report = world.shortlist(world.gather(PROFILE, PLAN), {1})
+        self.assertIn("공고 유효기간 종료일", render([report]))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "review.json"
+            def run(mode="een_inquiry", **extra):
+                path.write_text(json.dumps(report), encoding="utf-8")
+                return finder.run_distributor_pipeline(
+                    dict(PROFILE, sender_company="Test Labs", sender_name="Jin Kim") | extra,
+                    home=Path(tmp).resolve(), mode=mode, exhibitors_file=path, product_names={"en": "compostable jars"})
+            self.assertFalse(run("end_user")["items"])
+            self.assertFalse(run("distributor")["items"])
+            result = run()
+            self.assertFalse(result["automatic_send"])
+            self.assertIsNone(result["linkedin_handoff"])
+            mail = result["items"][0]["outreach"]
+            self.assertIn("BRCZ20261110001", mail["subject"])
+            self.assertIn("South Korea", mail["touch_1"])
+            self.assertIn("production in Europe", mail["touch_1"])
+            self.assertTrue(mail["qa_touch_1"]["passed"])
+            self.assertFalse(run(do_not_contact=["EEN"])["items"])
+            with self.assertRaises(ValueError):
+                run(product="다른 제품")
+            with self.assertRaises(ValueError):
+                run(sender_company="")
+            world.rows_of(report)[0]["deadline"] = (date.today()-timedelta(days=1)).isoformat()
+            self.assertFalse(run()["items"])
+            report["review_state"] = "pending"
+            with self.assertRaises(ValueError):
+                run()
+
     def test_cli_brief_and_preview_do_not_collect(self):
         with patch.dict(world.COLLECT, {"een": lambda *args: self.fail("preview must not collect")}):
             rc, brief = self.cli(["--product", PROFILE["product"], "--brief"])

@@ -196,6 +196,11 @@ def generate_drafts(
             fixes,
         )
         subject = P["subject"].format(company=P["company"], lead=lead, product=ang.get("product") or P["product"], date=date_val)
+        if r.get("subject_topic") and sig in ("investment", "software"):
+            topic = r["subject_topic"]
+            subject = f"[{P['company']}] {detail} {topic}"
+            if len(subject) > 35:
+                subject = f"[{P['company']}] {lead} {topic}"
         core_ben = ang.get("dm_benefit") or (ben[1] if (len(ben) > 1 and def_sentence and ben[0] == def_sentence) else ben[0])
         cta_short = (ang.get("dm_cta") or P.get("dm_cta") or cta.split(". ")[0].rstrip(".") + ".").replace("{lead}", lead)
         dm = _build_dm(greeting_target, dm_intro, trig, q_short, core_ben, cta_short, fixes)

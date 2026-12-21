@@ -79,6 +79,8 @@ def setup_profile(config, home):
                      "hire_nodetail": "{site}에서 채용 공고를 봤습니다.",
                      "funding": "투자 유치 소식을 봤습니다.",
                      "public": "{site}에서 ‘{detail}’ 관련 내용을 확인했습니다.",
+                     "investment": "{site}에서 ‘{detail}’ 투자 계획을 봤습니다.",
+                     "software": "{site}에서 ‘{detail}’ 사업을 봤습니다.",
                      "default": "공개 자료에서 ‘{detail}’ 내용을 봤습니다."},
         "angles": [{"key": "제품 설정", "question": question, "benefit": [benefit],
                     "dm_benefit": benefit, "cta": "편하실 때 답장 주세요.", "dm_cta": "편하게 답장 주세요."}],
@@ -97,17 +99,26 @@ def reviewed_rows(report, today=None):
     today = today or datetime.now(KST).date()
     rows = []
     for channel in report.get("channels", []):
-        signal = {"jobs": "hire", "funding": "funding"}.get(channel.get("id"), "default")
+        signal = {"jobs": "hire", "funding": "funding", "investment": "investment", "software": "software"}.get(channel.get("id"), "default")
         for row in channel["rows"]:
-            if _closed(row, today):
+            if _closed(row, today) or row.get("revision_unverified"):
                 continue
             url = row.get("evidence_url") or ""
             if not public_url(url) or not row.get("company") or not row.get("title"):
                 raise ValueError("후보별 회사명, 원문 제목과 공개 링크를 확인하세요.")
+            context = {}
+            if signal == "investment":
+                context = dict(site="시설투자 공시", detail=row["title"].split(" · ", 1)[0].strip(),
+                               subject_topic="설비 사양 검토 문의",
+                               default_question="검토 중인 설비가 있다면 어느 부서에 사양서를 보내면 될까요?")
+            elif signal == "software":
+                context = dict(site=row.get("stage") or "공공SW 수요예보",
+                               subject_topic="사업 공고 일정 문의",
+                               default_question="사업 일정과 담당 부서를 확인할 수 있는 공고나 안내 페이지가 있을까요?")
             rows.append({"id": str(row["ref"]), "lead": row["company"], "signal": signal,
                          "site": row.get("source_label", ""), "detail": row["title"],
                          "evidence_url": url, "evidence_excerpt": row.get("quote") or row["title"],
-                         "evidence_date": row.get("date") or ""})
+                         "evidence_date": row.get("date") or "", **context})
     return rows
 
 
@@ -178,6 +189,10 @@ def prepare(config, leads_path, csv_rows, home=None, *, config_path=None, public
             if wizard and isinstance(report, dict) and report.get("product") != profile["product"]:
                 raise ValueError("제품 설정과 검토 보고서의 제품이 다릅니다. 같은 제품으로 다시 조사하세요.")
             rows = reviewed_rows(report)
+            if wizard:
+                for row in rows:
+                    if "default_question" in row:
+                        row["question"] = config.get("sender_cta") or row["default_question"]
     denied = draft_denied(config, root)
     allowed = []
     today = datetime.now(KST).date()
@@ -189,5 +204,9 @@ def prepare(config, leads_path, csv_rows, home=None, *, config_path=None, public
             continue
         allowed.append(dict(row, lead=name))
     if not allowed:
+        if not public_source and csv_rows is None and any(
+            r.get("revision_unverified") for c in report.get("channels", []) for r in c["rows"]
+        ):
+            raise ValueError("후속 공시와 같은 사업인지 확인되지 않아 초안 작성을 보류했습니다.")
         raise ValueError("작성할 후보가 없습니다. 회사명, 원문 링크, 마감일, 검토 결과와 연락 금지 목록을 확인하세요.")
     return profile, allowed

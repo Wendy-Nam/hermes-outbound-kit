@@ -264,6 +264,7 @@ def fetch_distributor_pages(
 
 def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, Any]]:
     from world import COLLECT, check_row
+    from world_eu import EEN, EEN_PATH
     from world_report import valid_source
 
     if report.get("review_state") != "reviewed":
@@ -273,6 +274,8 @@ def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, An
         raise ValueError("해외 조사 JSON의 channels는 목록이어야 합니다.")
 
     accepted_roles = {"distributor", "partner"} if mode == "distributor" else {"buyer"}
+    if mode == "een_inquiry":
+        accepted_roles = {"anonymous"}
     candidates = []
     today = date.today()
     for channel in channels:
@@ -289,6 +292,13 @@ def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, An
                 raise ValueError("해외 조사 결과의 회사·역할·날짜·원문 주소를 확인하세요.")
             if record["status"] == "closed" or record["role"] not in accepted_roles:
                 continue
+            if mode == "een_inquiry":
+                if key != "een" or not record.get("deadline") or not record.get("date"):
+                    continue
+                if not re.fullmatch(re.escape(EEN) + EEN_PATH, record["evidence_url"]):
+                    continue
+                if not re.fullmatch(r"익명 기업 \([A-Z]{2}" + re.escape(record["country"]) + r"\d{10,}\)", record["company"]):
+                    continue
             candidates.append({
                 "company": record["company"],
                 "country": record["country"],
@@ -836,6 +846,48 @@ def build_linkedin_handoff(items: list[dict[str, Any]], config: dict[str, Any], 
     }
 
 
+def _een_inquiries(config, path, countries, product_names, home):
+    """Draft for the EEN contact point only. Never score anonymous buyers or export them as contacts."""
+    if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".json":
+        raise ValueError("EEN 문의에는 검토한 해외 조사 JSON이 필요합니다.")
+    report = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(report, dict) or not config.get("product") or report.get("product") != config["product"]:
+        raise ValueError("검토한 해외 조사 JSON과 발신 설정의 제품을 확인하세요.")
+    rows = _reviewed_candidates(report, "een_inquiry")
+    product = sources.clean_text((product_names or {}).get("en"))
+    sender = sources.clean_text(config.get("sender_name"))
+    company = sources.clean_text(config.get("sender_company"))
+    if any(not v or v in {"Name", "Company"} or re.search(r"[\[\]{}<>가-힣]", v)
+           for v in (product, sender, company)):
+        raise ValueError("영문 제품명(--product-names), 영문 발신자 이름과 회사명을 확인하세요.")
+    denied = draft_denied(config, home)
+    markets = {s.upper() for s in (countries or [])}
+    items, skipped, seen = [], [], set()
+    for row in rows:
+        ref = row["company"].split("(")[1][:-1]
+        if ref in seen or (markets and row["country"] not in markets):
+            continue
+        seen.add(ref)
+        if any(sources._norm_company_key(v) in denied for v in (ref, row["company"], "EEN", "Enterprise Europe Network")):
+            skipped.append(ref)
+            continue
+        subject = f"{ref} supplier eligibility"
+        body = (f"Dear Enterprise Europe Network team,\n\n"
+                f"I’m writing about request {ref}. We offer {product}.\n\n"
+                "Can a supplier based in South Korea participate? "
+                "Does the buyer require production in Europe, or would they consider goods made in South Korea?\n\n"
+                "If eligible, we’d be happy to share our specifications through your network.\n\n"
+                f"Best regards,\n{sender}\n{company}")
+        qa = copy_guard.lint_copy(body, subject=subject, language="en", channel="email", touch_number=1)
+        items.append({"candidate": row, "recipient": "EEN 공식 문의 창구", "reference": ref,
+                      "outreach": {"locale": "en", "status": "draft" if qa["passed"] else "needs_input",
+                                   "subject": subject, "touch_1": body, "qa_touch_1": qa}})
+    return {"schema_version": "hermes_een_inquiry/v1", "mode": "een_inquiry", "items": items,
+            "candidates_count": len(items), "skipped_dnc": skipped, "automatic_send": False,
+            "errors": [] if items else ["검토한 공고의 유효기간, 공개 원문, 대상 국가와 연락 금지 목록을 확인하세요."],
+            "linkedin_handoff": None, "vault": None}
+
+
 def run_distributor_pipeline(
     config: dict[str, Any],
     *,
@@ -851,6 +903,10 @@ def run_distributor_pipeline(
     vault: str | Path | None = None,
     opener=None,
 ) -> dict[str, Any]:
+    if mode == "een_inquiry":
+        if not exhibitors_file or distributor_urls or vault or locale not in ("auto", "en"):
+            raise ValueError("EEN 문의는 검토한 --file과 영문 초안만 지원합니다. 영업 보드에 저장하지 않습니다.")
+        return _een_inquiries(config, Path(exhibitors_file).expanduser(), target_countries, product_names, home)
     if mode not in ("end_user", "distributor"):
         raise ValueError(f"mode는 'end_user' 또는 'distributor'여야 합니다: {mode!r}")
 
@@ -921,8 +977,8 @@ def run_distributor_pipeline(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="해외 B2B 엔드유저 직접 영업 & 대리점·총판 발굴 및 현지어 제안 생성기")
-    ap.add_argument("--mode", default="end_user", choices=("end_user", "distributor"),
-                    help="end_user(해외 최종 도입 기업 직접 영업, 기본값) 또는 distributor(해외 대리점·총판·수입상)")
+    ap.add_argument("--mode", default="end_user", choices=("end_user", "distributor", "een_inquiry"),
+                    help="end_user(해외 최종 도입 기업 직접 영업, 기본값) distributor(해외 대리점·총판·수입상), een_inquiry(한국 공급사의 EEN 참가 자격 문의)")
     ap.add_argument("--config", default=str(ROOT / "setup.json"))
     ap.add_argument("--distributor-url", "--target-url", dest="distributor_url", action="append", default=[],
                     help="전시회 참가사 / 업종 디렉터리 / 경쟁사 고객사·Distributors 공개 URL")
@@ -971,6 +1027,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif args.mode == "een_inquiry":
+            print("EEN 공식 창구에 보낼 자격 문의 초안입니다. 익명 기업에는 직접 연락하지 않습니다.")
+            for issue in res["errors"]:
+                print(issue)
+            for item in res["items"]:
+                draft = item["outreach"]
+                print(item["candidate"]["source_url"])
+                if draft["qa_touch_1"]["passed"]:
+                    print(draft["subject"], draft["touch_1"], sep="\n\n")
+                else:
+                    print("초안 보류", draft["qa_touch_1"]["issues"])
         else:
             label = "해외 B2B 엔드유저" if args.mode == "end_user" else "해외 대리점"
             print(f"{label} 발굴 완료: {res['candidates_count']}건 (DNC 제외 {len(res['skipped_dnc'])}건)")
