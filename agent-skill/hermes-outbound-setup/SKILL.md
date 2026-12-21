@@ -41,7 +41,7 @@ description: 초보자에게 쉬운 질문을 조금씩 묻고 Hermes Desktop·�
 
 ## 먼저 확인할 것
 
-키트 루트의 `README.md`, `docs/PREPARE.md`, `docs/reference/SKILL-FIRST.md`와 이 스킬의
+키트의 `docs/START.md`, `docs/PREPARE.md`와 이 스킬의
 `references/PREFLIGHT.md`, `references/SUPPORT-MATRIX.md`를 읽고 현재 실행 도구의 `--help`를
 확인합니다. 문서 예시보다 현재 설치된 도움말을 우선합니다.
 

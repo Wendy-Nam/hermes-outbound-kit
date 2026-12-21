@@ -53,4 +53,4 @@ metadata:
 
 MIT 라이선스 GTMOS의 `validate-list.md`, `lead-scoring.md`, `list-quality-scorecard.md`, `RULES.md`에서
 목록 정리·ICP 분리·중복·coverage 원칙을 참고해 회사 근거 검토용으로 새로 작성했다. 이메일 발송·CRM
-기능은 제외했다. 상세 출처와 라이선스는 `docs/REFERENCE-GTM.md`를 따른다.
+기능은 제외했다. 상세 출처와 라이선스는 키트 루트의 `THIRD_PARTY_NOTICES.md`에서 확인한다.

@@ -62,4 +62,4 @@ python3 outbound.py copy lint --mode doc --file ~/Documents/Hermes-GTM/Knowledge
 
 MIT 라이선스 GTMOS의 `write.md`, `validate-copy.md`, `cold-email-skill.md`, `TOV.md`, `BRIEFING.md`에서
 관찰 우선·간결성·단일 CTA·주장 검수 원칙을 참고해 작성했다. 자동 sequence 발송, LinkedIn 자동화,
-CRM 변경은 포함하지 않았다. 상세 출처와 라이선스는 `docs/reference/REFERENCE-GTM.md`를 따른다.
+CRM 변경은 포함하지 않았다. 상세 출처와 라이선스는 키트 루트의 `THIRD_PARTY_NOTICES.md`에서 확인한다.

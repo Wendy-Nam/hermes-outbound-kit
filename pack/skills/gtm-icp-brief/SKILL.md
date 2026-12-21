@@ -58,4 +58,4 @@ metadata:
 
 구조적 영감은 MIT 라이선스의 GTMOS `ICP.md`, `PERSONA.md`, `BRIEFING.md`, `list-brief.md`에서 얻어
 Hermes의 증거 우선·사람 검토 흐름에 맞게 새로 작성했다. 상세 출처와 라이선스는
-`docs/REFERENCE-GTM.md`를 따른다.
+키트 루트의 `THIRD_PARTY_NOTICES.md`에서 확인한다.

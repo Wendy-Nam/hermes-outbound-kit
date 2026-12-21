@@ -10,7 +10,7 @@ It is not a promise that a planned component works.
 | secret-free profile | `wizard.html`, `kit.py validate` | Linux automated tests | implemented / Linux fixture-tested |
 | isolated skill pack | `kit.py install` | Linux automated and local isolated run | implemented / Linux-tested |
 | offline sample | `kit.py sample` | synthetic three-record output | fixture-verified only |
-| model setup/doctor | delegates to installed `hermes` | no real model evidence in `VALIDATION.md` | configured-unverified until live probe |
+| model setup/doctor | delegates to installed `hermes` | configuration alone does not verify inference | configured-unverified until live probe |
 | Telegram credential check | `kit.py connect` | mocked API test | implemented, live-unverified |
 | Discord credential check | `kit.py connect` | mocked API test | implemented, live-unverified |
 | channel message round trip | delegated to gateway/manual check | not recorded | unverified |

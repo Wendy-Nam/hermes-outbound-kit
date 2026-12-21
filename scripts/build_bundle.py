@@ -3,19 +3,27 @@ from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-# Internal planning/review notes stay in the repository only (docs/reference/PRIVACY-RELEASE.md).
-INTERNAL = {
-    'docs/reference/PLAN.md',
-    'docs/reference/SCENARIO-REVIEW.md',
-    'docs/reference/RELIABILITY-REVIEW.md',
-    'docs/reference/WIZARD-FIELD-AUDIT.md',
-}
+# Include only the published user guides from docs/.
+USER_DOCS = [
+    'docs/MANUAL.md',
+    'docs/OBSIDIAN.md',
+    'docs/PREPARE.md',
+    'docs/PUBLIC-SALES.md',
+    'docs/README.md',
+    'docs/SERVICES.md',
+    'docs/START.md',
+    'docs/WORLD.md',
+    'docs/reference/OPERATIONS.md',
+    'docs/reference/RADAR.md',
+    'docs/reference/SKILLS.md',
+]
 files = [
     'README.md',
     'AGENTS.md',
     'CLAUDE.md',
     'AGENT-QUICKSTART.md',
     'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
     'outbound.py',
     'wizard.html',
     'setup.example.json',
@@ -23,6 +31,7 @@ files = [
     'Find.bat',
     '시작하기.command',
     '시작하기.bat',
+    *USER_DOCS,
 ]
 # Core modular source tree and helper scripts
 for folder in ('src', 'scripts'):
@@ -35,7 +44,7 @@ files.extend(
     str(p.relative_to(root)) for p in (root / 'pack').rglob('*')
     if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'
 )
-for folder in ('docs', 'agent-skill', 'samples'):
+for folder in ('agent-skill', 'samples'):
     files.extend(
         str(p.relative_to(root)) for p in (root / folder).rglob('*')
         if p.is_file() and (p.suffix in ('.md', '.json', '.py', '.csv')
@@ -46,7 +55,7 @@ for folder in ('docs', 'agent-skill', 'samples'):
 target = root / 'dist/hermes-outbound-kit-0.1.zip'
 target.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-    for name in sorted(set(files) - INTERNAL):
+    for name in sorted(set(files)):
         target_name = 'hermes-outbound-kit/' + name
         if name == 'README.md':
             # The audited text-only bundle links to screenshots on GitHub.

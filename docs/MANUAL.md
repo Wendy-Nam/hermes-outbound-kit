@@ -2,7 +2,7 @@
 
 [제품 설정](#profile-tools) · [조사](#lead-tools) · [초안·답장·미팅](#message-tools) · [영업 관리](#manage-tools) · [반복 실행](#files) · [문제 해결](#faq)
 
-`outbound.py`가 있는 폴더에서 실행하세요. Windows에서는 `python3`을 `py -3`으로, 예시의 폴더 경로를 실제 경로로 바꿉니다. 키와 비밀번호는 설정 JSON이나 채팅에 넣지 않습니다. [API 키 등록](SERVICES.md#keys)
+`outbound.py`가 있는 폴더에서 실행하세요. Windows에서는 `python3`을 `py -3`으로, 예시의 폴더 경로를 실제 경로로 바꿉니다. 키와 비밀번호는 설정 JSON이나 채팅에 넣지 않습니다. [API 키 등록](SERVICES.md#keys) · [Hermes 스킬과 개인 설정](reference/SKILLS.md)
 
 <a id="profile-tools"></a>
 

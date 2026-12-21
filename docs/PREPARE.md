@@ -22,15 +22,15 @@ python3 outbound.py start --offline --no-launch
 
 별도로 설정 파일을 만들 때는 `wizard.html`을 사용합니다. 채용·투자·입찰·해외 실습에서 **내 파일**을 고른다면 CSV나 JSON을 준비합니다. 실시간 채용 게시판을 연결하려면 공개 Greenhouse·Lever·Ashby 게시판 식별자를 확인하세요.
 
-## 봇이나 서버를 쓸 때
+## 봇을 연결할 때
 
-| 선택 기능 | 준비할 것 |
+| 채널 | 준비할 것 |
 |---|---|
-| AI 초안 | Hermes에서 지원하는 모델 로그인 또는 API 인증. 웹 구독과 API 권한은 별도로 확인합니다. |
-| Telegram | BotFather의 봇 토큰과 본인 숫자 ID |
-| Discord | 봇 토큰, 본인 숫자 ID, 초대한 서버와 Message Content Intent |
-| Linux 서버 | 서버 주소, 사용자 이름, SSH 포트, 내 컴퓨터에 보관할 개인키. 서버에는 `.pub` 공개키만 등록합니다. [서버 접속 절차](reference/SERVER-ACCESS.md) |
+| Telegram | BotFather에서 `/newbot`으로 받은 토큰과 본인 숫자 ID. 1:1로 쓰려면 `/setjoingroups`를 꺼 두세요. |
+| Discord | Discord Developer Portal의 봇 토큰과 본인 숫자 ID. 봇을 서버에 초대하고 **Message Content Intent**를 활성화하세요. |
 
-토큰은 키트의 터미널 숨김 입력에 넣으세요. 채팅·`setup.json`·ZIP에는 넣지 마세요.
+`wizard.html`에서 채널과 사용자 ID를 설정하세요. 키트 폴더에서 `python3 outbound.py kit connect --config setup.json`을 실행해 토큰을 숨김 입력 칸에 붙여 넣습니다. 채팅과 `setup.json`에는 넣지 마세요.
 
-서버에서는 키트 설치와 gateway에 같은 `HERMES_HOME`을 사용합니다. 메시지 왕복과 수동 실행을 먼저 확인하고, 예약 실행이나 시스템 서비스를 설정할 때 기존 Hermes 서비스와의 충돌 및 재부팅 후 복구를 점검하세요. [서버 운영 절차](reference/OPERATIONS.md)
+`python3 outbound.py kit gateway`로 실행하세요. 별도 설치 경로를 쓰면 연결과 실행에 모두 같은 `--home`을 붙입니다. Telegram은 봇과의 1:1 채팅에서 **Start**를 누릅니다. 키 확인이 끝나면 본인 계정으로 메시지를 보내 답이 오는지 확인하세요.
+
+장시간 실행할 때는 [서버와 예약 실행 안내](reference/OPERATIONS.md)를 참고하세요.
