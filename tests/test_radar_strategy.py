@@ -29,6 +29,13 @@ def args(**changes):
 
 
 class TestProductStrategy(unittest.TestCase):
+    def test_task_filters_out_site_only_matches_without_sending_unknown_topics(self):
+        plan = deepcopy(PLAN)
+        plan["channels"][0]["terms"] = ["수질검사", "수질진단", "정수장"]
+        selected = rs.focus_public_tasks(plan, "정수장용 수질 측정 장비와 비공개 검출 센서")
+        self.assertEqual(selected["channels"][0]["terms"], ["수질측정", "수질검사", "수질진단"])
+        self.assertNotIn("비공개", str(selected))
+
     def test_search_task_in_minutes_without_notice_label(self):
         plan = deepcopy(PLAN)
         plan["channels"].append(dict(plan["channels"][0], id="open", terms=["수면청소선 공고"]))

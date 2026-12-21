@@ -152,6 +152,34 @@ def local_runtime():
                 proc.wait()
 
 
+# Only combine terms already approved by the planner with ordinary activity names.
+# A job title such as "수질 측정 장비" can be more specific than a site such as "정수장".
+_ACTIVITY = re.compile(
+    r"(?<![가-힣])([가-힣]{2,6})\s*(측정|검사|점검|분석|탐사|탐지|감지|검출|세척|정화|수거|진단)"
+    r"\s*(?:장비|기기|도구|센서|시스템|서비스|솔루션|기술|장치)"
+)
+
+
+def focus_public_tasks(proposal, product):
+    public = [c for c in proposal["channels"] if c["id"] in {"minutes", "open"}]
+    terms = [t for c in public for t in c["terms"]]
+    tasks = [re.sub(r"\s*(?:공고|사업계획서|회의록)$", "", t) for t in terms
+             if t.endswith(("공고", "사업계획서", "회의록"))]
+    explicit = []
+    for topic, activity in _ACTIVITY.findall(product):
+        if topic in VAGUE or not any(topic in t for t in terms):
+            continue
+        explicit.append((topic, topic + activity))
+    for channel in public:
+        if explicit:
+            relevant = [t for t in channel["terms"] if any(topic in t for topic, _ in explicit)]
+            options = [task for _, task in explicit] + relevant
+        else:
+            options = [t for t in tasks if len(t) >= 3 and t not in VAGUE] + channel["terms"]
+        channel["terms"] = list(dict.fromkeys(options))[:3]
+    return validate(proposal)
+
+
 def generate(runtime, profile, retry=""):
     if (len(str(profile.get("product", "")).split()) == 1
             and not profile.get("customer") and not profile.get("value_proposition")):
@@ -167,14 +195,7 @@ def generate(runtime, profile, retry=""):
         }, timeout=105)
         try:
             proposal = validate(json.loads(response["message"]["content"]))
-            # Search the task itself across notices and minutes, without a document label.
-            public = [c for c in proposal["channels"] if c["id"] in {"minutes", "open"}]
-            tasks = [re.sub(r"\s*(?:공고|사업계획서|회의록)$", "", term) for c in public
-                     for term in c["terms"] if term.endswith(("공고", "사업계획서", "회의록"))]
-            for c in public:
-                if tasks and len(tasks[0]) >= 3:
-                    c["terms"] = list(dict.fromkeys([tasks[0], *c["terms"]]))[:3]
-            return validate(proposal)
+            return focus_public_tasks(proposal, profile["product"])
         except ValueError as error:
             if attempt:
                 raise

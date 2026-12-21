@@ -291,6 +291,8 @@ def research(profile, limit, plan, runtime):
             alternative = strategy.refine(runtime, profile, proposal)
         except MODEL_FAILURE:
             alternative = None
+        if alternative:
+            alternative = strategy.focus_public_tasks(alternative, profile["product"])
         if not alternative or {c["id"]: c["terms"] for c in alternative["channels"]} == previous:
             try:
                 alternative = strategy.generate(runtime, profile,
