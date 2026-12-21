@@ -21,6 +21,12 @@ python3 outbound.py radar --product "공장 자동화 설비와 물류창고 구
 
 저장된 프로필을 쓰려면 `--product`를 생략하세요. [사용법과 조사 범위](docs/RADAR.md)를 참고하세요. 산업단지 PDF 분석에는 Poppler의 `pdftotext`가 필요합니다.
 
+## 해외영업 조사
+
+Hermes에 **“가정에서 퇴비화할 수 있는 PHA 화장품 용기를 소량 생산해. 해외 공급 기회를 찾아줘.”**라고 요청하세요. 제품의 용도와 구매 주체를 파악한 뒤 국가와 검색 경로를 정해 공개 원문을 수집합니다. 예를 들어 제조 의뢰는 EEN, 공공 발주는 TED, 현지 구축사는 Shopify 파트너 명단에서 찾습니다. 결과에서 실제 공급 요청, 유통·공동 실증 후보, 참고용 기록과 다음 확인 사항을 볼 수 있습니다.
+
+`outbound.py overseas discover`를 쓰는 이 흐름은 Clay·Apollo 계정이나 API 키가 필요 없습니다. [사용법](docs/WORLD.md) · [채널별 원문과 사례](docs/OVERSEAS-SIGNALS.md)
+
 ## 공공영업 조사
 
 지방의회 회의록에서 현장의 문제를 찾고, 같은 사업의 업무계획·확정예산·나라장터 공고를 대조합니다. 요청한 액수와 실제 예산, 입찰 금액을 나눠 보여 줍니다. [가상 사례 보고서](samples/public/demo.html)에서 결과를 미리 보거나 [공공영업 사용법](docs/PUBLIC-SALES.md)을 따라 시작하세요.
@@ -71,6 +77,7 @@ Mac에서는 `시작하기.command`, Windows에서는 `시작하기.bat`을 더�
 | **국내 공고·투자·입찰·공공데이터** | `outbound.py run`, `outbound.py g2b`, `outbound.py lens` | 원티드·사람인·잡코리아(이미지 OCR)·점핏·ATS·Platum/VentureSquare + **나라장터 3단계 차분 감시** + **공공데이터 렌즈(9.6만 데이터셋·활용계획 무료無인증 탐색)** |
 | **LinkedIn 담당자 소싱·CRM** | `outbound.py linkedin`, `outbound.py crm` | ICP → Apify/CSV 소싱 → **초안/연락이력 분리** · **Obsidian Kanban 보드(`CRM Board.md`) 자동 동기화** · **무결성 감사(`vault audit`)** |
 | **해외 B2B 엔드유저 / 대리점 개척** | `outbound.py overseas` | 해외 최종 도입 기업(`--mode end_user`) & 현지 대리점(`--mode distributor`) 발굴·4축 채점 + 영/일/독/한 네이티브 초안 |
+| **제품 설명으로 해외 시장·후보 조사** | `outbound.py overseas discover` | 유럽 조달·공급 요청, 수입 기록, 시설 등록, 파트너 명단, 납품 사례 등 공개 원문 수집 및 검토 보고서 |
 | **경쟁사 역추적 · 데일리 브리핑** | `outbound.py intel`, `outbound.py briefing` | 경쟁사 사례에서 돈 쓴 문제 역추적 → 비슷한 타깃 큐 + **오늘 현황·미발송 초안·G2B·감사 데일리 브리핑** |
 | **범용 일괄 초안 & 근거 교차검증 패널** | `outbound.py draft`, `outbound.py review` | 프로필 JSON + 리드 CSV 일괄 콜드메일·DM 생성(`cold-outreach-draft`) + 공개 연락 창구 수집 + **원문 링크 나란히 교차검증 HTML 패널** |
 | **멀티터치 시퀀스 & 쉬운 문체 검수** | `outbound.py copy` | 1~4차 시퀀스 생성 + 콜드메일 스팸어·높임 주어·문장 흐름 린트 + **영업 전략문서 쉬운 한국어 문체·표 열 감사(`--mode doc`)** |
