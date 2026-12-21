@@ -17,6 +17,7 @@ if str(_BootPath(__file__).resolve().parents[2]) not in _boot_sys.path:
     _boot_sys.path.insert(0, str(_BootPath(__file__).resolve().parents[2]))
 import src as _src_bootstrap  # noqa: E402,F401
 
+import re
 import argparse
 from datetime import datetime, timezone
 import json
@@ -85,6 +86,15 @@ def build_daily_briefing(
             links.append(f"- [{label}](<../{note.relative_to(vault).as_posix()}>) · {reviewed} · {first[4]}")
         public_md = "\n## 4. 공공사업 검토 기록 · 최신 5건\n최근 조사 시점의 판단입니다. 마감과 정정 여부를 다시 확인하세요.\n\n" + "\n".join(links) + "\n"
 
+    radar_dir = vault / "Market Intelligence" / "Radar"
+    radar_notes = sorted((p for p in radar_dir.glob("*.md") if p.is_file() and not p.is_symlink()),
+                         key=lambda p: p.stat().st_mtime, reverse=True)
+    if radar_notes:
+        public_text += f"- 제품별 영업 조사 {len(radar_notes)}건 · 최근 자료를 확인하세요.\n"
+        public_md += "\n## 제품별 영업 조사 · 최근 기록\n" + "".join(
+            f"- [[Market Intelligence/Radar/{p.stem}|{p.stem}]]\n"
+            for p in radar_notes[:5] if re.fullmatch(r"[\w-]+", p.stem))
+
     # Competitor signals summary
     comp_path = vault / "Market Intelligence" / "Competitor-Signals.md"
     comp_rows = 0
@@ -143,6 +153,7 @@ def build_daily_briefing(
             "g2b_baseline": g2b_total,
             "g2b_actionable": g2b_actionable,
             "public_projects": len(notes),
+            "radar_reports": len(radar_notes),
             "competitor_signals": comp_rows,
             "audit_issues": audit_sum["total_issues"],
         },

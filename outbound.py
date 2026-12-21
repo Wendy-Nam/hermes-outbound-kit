@@ -45,6 +45,7 @@ COMMANDS: dict[str, tuple[str, list[str], str]] = {
     "run": ("workflow", ["run"], "국내 채용·투자·나라장터·해외 파이프라인 실행 -> Obsidian 볼트"),
     "workflow": ("workflow", [], "워크플로 전체 명령 (run / draft-import)"),
     "sources": ("sources", [], "개별 공고·투자·조달·해외 소스 수집기"),
+    "radar": ("radar", [], "제품별 공개자료 자동 선택 · 영업 후보 조사 및 원문 보고서"),
     "public": ("public_sales", [], "공공영업 조사 · 회의록 검색(search), 사업별 근거 대조(check), 오프라인 예제(demo)"),
     "g2b": ("g2b_monitor", [], "나라장터 발주계획·사전규격·입찰공고 기준선 차분 감시 & 잡음 제외"),
     "lens": ("public_data_lens", [], "공공데이터 렌즈(Public Data Lens) 무료無인증 MCP 연결 & 9.6만 데이터셋·활용계획(plan-data) 탐색"),

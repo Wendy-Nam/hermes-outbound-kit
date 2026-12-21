@@ -4,7 +4,7 @@
 
 ## 1. 근거 URL 없는 가짜 타깃 금지
 - 머릿속 기억이나 검색 요약만으로 타깃 기업·기관 10곳을 꾸며내지 않는다.
-- 모든 리드는 `python3 outbound.py run`, `outbound.py g2b`, `outbound.py linkedin`, 또는 공개 웹 검색에서 확인한 **실제 원문 URL(`evidence_url`)**과 함께 제시한다.
+- 모든 리드는 `python3 outbound.py radar`, `python3 outbound.py run`, `outbound.py g2b`, `outbound.py linkedin`, 또는 공개 웹 검색에서 확인한 **실제 원문 URL(`evidence_url`)**과 함께 제시한다.
 - URL이 없는 후보는 초안 생성 대상에서 제외한다.
 
 ## 2. 한국어 콜드메일·DM 작성 전 필독 규칙
