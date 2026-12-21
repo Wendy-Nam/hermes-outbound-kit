@@ -103,7 +103,7 @@ class TestPresetsAndProfile(unittest.TestCase):
 
     def test_profile_sync_dnc_ats_and_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"
+            home = Path(tmp).resolve() / "home"
             cfg = kit.validate(profile_presets.apply_preset_to_config(
                 "manufacturing-smartfactory",
                 {
@@ -233,7 +233,7 @@ class TestPersonalSentMailboxStyleAnalyzer(unittest.TestCase):
             self.assertNotIn(fake_phone, serialized)
             self.assertNotIn("sales@example.com", serialized)
 
-            home = Path(tmp) / "home"
+            home = Path(tmp).resolve() / "home"
             cfg_path = Path(tmp) / "setup.json"
             cfg_path.write_text(json.dumps(kit.validate(profile_presets.apply_preset_to_config("b2b-saas"))), encoding="utf-8")
             saved = style_analyzer.save_style_to_home(style, home, cfg_path)

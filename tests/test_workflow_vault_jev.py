@@ -72,7 +72,7 @@ class _MockJevOpener:
 class TestWorkflowVaultAndJev(unittest.TestCase):
     def test_e2e_2axis_scoring_dnc_diff_gtm_crm_and_formula_safe_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             home = root / "home"
             out = root / "out"
             vault = root / "vault"

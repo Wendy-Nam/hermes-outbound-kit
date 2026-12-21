@@ -303,7 +303,7 @@ class TestColdDraftJevAndReview(unittest.TestCase):
 
     def test_vault_inline_evidence_and_xss_safe_review_panel(self):
         with tempfile.TemporaryDirectory() as tmp:
-            vault = Path(tmp) / "vault"
+            vault = Path(tmp).resolve() / "vault"
             vault_flow.init_vault(vault)
             vault_flow.run_flow(vault)
             draft_files = list((vault / "Drafts").glob("*.md"))

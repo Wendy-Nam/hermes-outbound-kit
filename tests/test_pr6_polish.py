@@ -47,7 +47,7 @@ class _MockResponse:
 class TestEnvHelperAndPlaudGroqTranscribe(unittest.TestCase):
     def test_env_set_status_unset_never_leaks_secret_values(self):
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"
+            home = Path(tmp).resolve() / "home"
             added = env_helper.set_env_value("DATA_GO_KR_API_KEY", "test-datagokr-secret-123", home=home)
             self.assertEqual(added["status"], "added")
             self.assertTrue(added["value_redacted"])
@@ -78,7 +78,7 @@ class TestEnvHelperAndPlaudGroqTranscribe(unittest.TestCase):
                 )
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             home = root / "home"
             vault = root / "vault"
             audio_file = root / "plaud-meeting.mp3"
@@ -118,7 +118,7 @@ class TestPublicDataLensAndLiveMarketIntel(unittest.TestCase):
     def test_public_data_lens_pure_yaml_fallback_and_direct_mcp_calls(self):
         self.assertIn("lens", outbound.COMMANDS)
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"
+            home = Path(tmp).resolve() / "home"
             # Test pure-Python YAML fallback when _yaml is None
             with mock.patch.object(public_data_lens, "_yaml", None):
                 applied = public_data_lens.apply(home)
@@ -235,7 +235,7 @@ class TestPublicDataLensAndLiveMarketIntel(unittest.TestCase):
 
         # Verify runtime_connect.apply_services works when PyYAML (_yaml) is None!
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"
+            home = Path(tmp).resolve() / "home"
             data = {
                 "services": ["groq", "composio", "firecrawl", "jev"],
                 "groq_audio_consent": True,

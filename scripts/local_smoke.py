@@ -39,7 +39,8 @@ class SmokeError(ValueError):
 
 def _new_root(requested: str | Path | None) -> Path:
     if requested is None:
-        root = Path(tempfile.mkdtemp(prefix="hermes-outbound-offline-smoke-"))
+        # macOS exposes its default temporary directory via /var, a symlink.
+        root = Path(tempfile.mkdtemp(prefix="hermes-outbound-offline-smoke-")).resolve()
     else:
         root = Path(requested).expanduser().absolute()
         if root.is_symlink():
