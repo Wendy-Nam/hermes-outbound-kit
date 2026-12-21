@@ -61,7 +61,7 @@ def _home(config_file: Path, data: dict) -> Path:
     environment_home = os.environ.get("HERMES_HOME")
     candidates = ([Path(environment_home).expanduser()] if environment_home else [])
     for folder in [*candidates, installed, Path.home() / ".hermes"]:
-        if (folder / PROFILE_NAME).exists() or (folder / DNC_NAME).exists():
+        if any((folder / name).exists() for name in (PROFILE_NAME, DNC_NAME, "sender-profile.json", "writing-style.json")):
             return paths.normalize_home(folder)
     return installed
 

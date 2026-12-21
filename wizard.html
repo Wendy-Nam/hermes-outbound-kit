@@ -177,7 +177,7 @@ details .inside{padding:0 0 16px}
     <label class="field"><span class="required">작업(캠페인) 이름</span><input name="campaign_name" required maxlength="1000" value="B2B SaaS 아웃바운드 캠페인"></label>
     <label class="field"><span class="required">내가 제안하는 제품·서비스</span><textarea name="product" required maxlength="1000" placeholder="예: 제조기업용 AI 비전검사 솔루션"></textarea></label>
     <label class="field"><span class="required">찾고 싶은 회사 (ICP)</span><textarea name="customer" required maxlength="1000" placeholder="예: 생산기술·품질 인력을 채용 중인 중견 제조기업"></textarea></label>
-    <p id="product-change-note" class="hint field full" role="status" hidden>제품에 맞는 고객을 입력해 주세요. 선택했던 직군의 예시 문구와 검색어는 비웠습니다. 직접 입력한 내용은 보존했습니다.</p>
+    <p id="product-change-note" class="hint field full" role="status" hidden>제품에 맞는 고객을 입력해 주세요. 예시 지역·검색어·질문은 비웠습니다. 지역을 비워 두면 전국을 조회합니다. 직접 입력한 내용은 보존했습니다.</p>
     <label class="field"><span>핵심 가치제안 (1문장)</span><input name="value_proposition" maxlength="1000" placeholder="예: 반복 수작업을 줄이고 품질 편차를 낮춥니다"></label>
     <label class="field"><span>검증된 강점 / 제안 포인트</span><input name="proof_points" maxlength="1000" placeholder="예: 도입 전 PoC 범위와 ROI 가정을 무료로 정리해 드립니다"></label>
   </div>
@@ -725,6 +725,7 @@ const productChangeNote = document.getElementById('product-change-note');
 const productDependentFields = [
   'customer', 'value_proposition', 'proof_points', 'keywords', 'job_keywords',
   'funding_keywords', 'jobs_query', 'g2b_keywords', 'exclude_keywords',
+  'region', 'sender_cta', 'campaign_name',
   'score_industry_high', 'score_stack_high', 'score_hiring_high',
 ];
 let sampleProduct = '';
@@ -753,7 +754,13 @@ function markPreset(id) {
 function applyPreset(id, overwriteFields = true) {
   const p = PRESETS.find(x => x.id === id) || PRESETS[0];
   markPreset(p.id);
-  if (!overwriteFields || p.id === 'custom') { updateAll(); return; }
+  if (!overwriteFields) { updateAll(); return; }
+  if (p.id === 'custom') {
+    if (form.elements.product.value.trim() === sampleProduct) form.elements.product.value = '';
+    discardProductExamples();
+    updateAll();
+    return;
+  }
   scenario.value = p.scenario;
   form.elements.campaign_name.value = `${p.name} 아웃바운드 캠페인`;
   form.elements.product.value = p.product;
@@ -793,7 +800,9 @@ function discardProductExamples() {
   if (!sampleProduct || product === sampleProduct) return;
   for (const [name, example] of presetValues) {
     const field = form.elements[name];
-    if (!editedProductFields.has(name) && field.value === example) field.value = '';
+    if (!editedProductFields.has(name) && field.value === example) {
+      field.value = name === 'campaign_name' ? '영업 기회 조사' : '';
+    }
   }
   sampleProduct = '';
   markPreset('custom');
@@ -812,6 +821,12 @@ document.getElementById('import-file').addEventListener('change', async e => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
+    // An import supplies its own values. Never fill its missing fields from the visible preset.
+    for (const name of productDependentFields) {
+      if (!editedProductFields.has(name) && form.elements[name].value === presetValues.get(name)) {
+        form.elements[name].value = name === 'campaign_name' ? '영업 기회 조사' : '';
+      }
+    }
     if (data.sales_preset) applyPreset(data.sales_preset, false);
     const simpleFields = [
       'target','install_location','os_hint','desktop_mode','runtime_mode','install_home',
@@ -1015,7 +1030,7 @@ function updatePreview() {
   const sContact = form.elements.sender_contact.value.trim() || 'sales@example.com';
   const tone = form.elements.outreach_tone.value;
   const ch = form.elements.outreach_channel.value;
-  const cta = form.elements.sender_cta.value.trim() || '지금 보시는 시기가 아니면 편하게 패스하셔도 되고, 필요하시면 짧은 자료 1장 보내드릴까요?';
+  const cta = form.elements.sender_cta.value.trim() || '지금은 이 업무를 어떻게 처리하고 계신가요?';
   const sampleRole = (form.elements.job_keywords.value.split(',')[0] || '핵심 담당자').trim();
   const selfIntro = `${sComp} ${sName}${sRole ? ' ' + sRole : ''}입니다.`;
   const valLine = val ? (/[.다요?]$/.test(val) ? val : val + '.') : `${product}로 관련 실무를 돕고 있습니다.`;

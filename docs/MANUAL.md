@@ -88,6 +88,25 @@ python3 outbound.py profile preview --config setup.json
 | CSV로 반복 수집 | [입력 항목과 저장 결과](#files) |
 
 ### A. 국내 채용 공고 · 투자 뉴스 · 나라장터(G2B)
+
+AI가 국내 조사 계획에 채용(`jobs`)과 투자(`funding`)를 함께 넣을 수 있습니다. `radar --brief`로 계획 형식을 읽고 AI에 `domestic-plan.json`을 작성해 달라고 요청하세요. 수집한 자료의 원문과 마감일을 확인한 뒤 남길 번호를 `--keep`에 적으세요. 아래 예시는 조사 결과에서 1번을 남깁니다.
+
+```sh
+python3 outbound.py radar --config setup.json --brief
+python3 outbound.py radar --config setup.json --strategy ./domestic-plan.json --json > ./domestic.json
+python3 outbound.py radar --review ./domestic.json --keep 1 --json > ./domestic-reviewed.json
+```
+
+검토한 채용 후보를 회사별 영업 현황에 저장할 때는 같은 결과 파일을 사용하세요.
+
+```sh
+python3 outbound.py run --config setup.json --scenario job_signal --source-mode file \
+  --source-path ./domestic-reviewed.json --home ~/.hermes-outbound \
+  --output ./output --vault ~/Documents/Hermes-GTM
+```
+
+채널을 따로 실행할 수도 있습니다.
+
 ```sh
 # 채용 공고 (원티드·사람인·잡코리아·점핏·ATS 멀티 보드 + 중복 병합)
 python3 outbound.py run --config setup.json --scenario job_signal --source-mode live \
@@ -139,9 +158,22 @@ python3 outbound.py profile ats --add "greeting:company-slug:관심회사"
 
 ### C. 해외 업체 목록과 대리점 평가
 
-해외 조사 보고서의 JSON 파일을 그대로 넘기면 후보가 0건으로 나올 수 있습니다. AI에 “검토한 업체를 `company`, `country`, `category`, `description`, `source_url` 열이 있는 CSV로 바꾸고 업체 수가 맞는지 확인해 줘”라고 요청하세요.
+AI에 `overseas discover --review`와 `--keep`으로 선택한 업체를 `overseas-reviewed.json`으로 저장해 달라고 요청하세요. `--mode distributor`는 제휴사와 유통사를, `--mode end_user`는 직접 구매 후보를 가져옵니다.
 
-파일이나 대리점 목록을 이미 확보했다면 **최종 도입 기업 직접 영업(`--mode end_user`, 기본값)**과 **현지 대리점·총판 개척(`--mode distributor`)**을 선택해 실행합니다.
+영어 초안이 필요하다면 아래 형식으로 번역을 확인한 제품명을 `product-names.json`에 저장하세요.
+
+```json
+{"en": "customer support inbox for online stores"}
+```
+
+```sh
+python3 outbound.py overseas --mode distributor --config setup.json \
+  --file ./overseas-reviewed.json --locale en --product-names ./product-names.json --json
+```
+
+선택한 언어의 제품명이나 발신 정보가 빠지면 결과에 `needs_input`이 표시됩니다. 필요한 정보를 채운 뒤 다시 실행하세요.
+
+기존 CSV·JSON 목록이나 공개 대리점 목록 주소도 사용할 수 있습니다.
 
 ```sh
 # 1) 해외 B2B 엔드유저 직접 영업 (미국·독일·일본 등 최종 고객사 발굴 + 현지 언어 초안)
@@ -167,6 +199,17 @@ python3 outbound.py overseas --mode distributor \
 
 ## 발송 전 검수 · 답장 분석 · 미팅 · 도메인 점검
 
+### 검토한 국내 후보의 한국어 메일과 LinkedIn 메시지 작성
+
+`setup.json`에 조사와 같은 제품 및 발신 회사와 발신자 이름을 넣으세요. 검토를 마친 국내 조사 결과를 넘기면 초안 JSON·CSV와 근거 링크를 확인할 HTML이 생성됩니다.
+
+```sh
+python3 outbound.py draft generate --profile setup.json --leads ./domestic-reviewed.json \
+  --out ./output/first-drafts --copy-guard --html ./output/draft-review.html
+```
+
+후보 CSV와 [별도 작성 양식](../pack/skills/cold-outreach-draft/references/profiles/_template.json)도 사용할 수 있습니다.
+
 ### 첫 메일과 후속 연락 3회 작성 및 문구 점검
 ```sh
 # 1~4차 시퀀스 생성 (각 회차별 스팸/분량 점수 자동 표시)
@@ -183,8 +226,9 @@ python3 outbound.py replies \
   --apply-suppression --home ~/.hermes-outbound --vault ~/Documents/Hermes-GTM
 ```
 - `관심 / 자료요청 / 담당자소개 / 질문 / 시기아님 / 부적합 / 항의 / 수신거부 / 부재중 / 바운스 / 기타`로 자동 분류합니다.
-- `수신거부 · 바운스 · 항의`는 자동으로 `~/.hermes-outbound/do-not-contact.txt`에 등록되어 재발송 사고를 막습니다.
+- `--apply-suppression`을 추가하면 수신 거부, 반송, 항의 대상을 연락 금지 목록에 등록합니다.
 - 결과는 `GTM/Results.md`와 `GTM/LEARNINGS.md`에 누적됩니다.
+- `--sync-crm`과 `--vault`를 지정하면 명확한 긍정 답장의 회사명과 담당자 노트 한 건이 일치할 때 `소싱됨`·`컨택함`을 `회신옴`으로 바꿉니다. 여러 노트가 일치하면 `crm_sync` 결과를 보고 직접 확인하세요. 미팅 예약 이후 단계와 발송 횟수는 유지됩니다.
 
 ### 미팅 전 1장 브리핑 · 미팅 후 팔로업 · 발신 도메인 헬스체크
 ```sh
@@ -223,13 +267,15 @@ python3 outbound.py health --domain example.com
 # 1) 쉬운 한국어 영업 포지셔닝 · 경쟁사 판단 · 기록 기준 문서 4종 생성
 python3 outbound.py crm knowledge --config setup.json --vault ~/Documents/Hermes-GTM
 
-# 2) 실제 발송 후 단계 변경 + CRM Board.md 동시 동기화 (초안 수정만으로는 연락횟수 미증가)
+# 2) 실제 발송을 마친 뒤 영업 노트 폴더 기준 경로로 단계 변경
 python3 outbound.py crm stage --vault ~/Documents/Hermes-GTM \
-  --note ~/Documents/Hermes-GTM/LinkedIn/예시기업/홍길동.md --to 컨택함 --mark-sent
+  --note 'LinkedIn/예시기업/홍길동.md' --to 컨택함 --mark-sent
 
 # 3) 볼트 무결성 전체 감사 (YAML 오류 · 보드 불일치 · 중복 URL/ID · 깨진 위키링크 · 표 열 깨짐 · 예시 리드 혼입)
 python3 outbound.py vault audit --vault ~/Documents/Hermes-GTM
 ```
+
+같은 영업 노트 폴더에 `GTM/Pipeline.md`가 있으면 CRM 보드를 갱신할 때 회사별 영업 현황 링크가 생깁니다.
 
 ### 나라장터 변경 감시와 공공데이터 렌즈
 발주계획(초기 선제 신호)과 실제 입찰공고를 구분하고, 카페/편의시설 같은 잡음 오탐을 자동 제외합니다. 또한 **API 키 없이** 공공데이터포털 9.6만 개 목록에서 영업 타깃팅에 쓸 공공데이터셋과 활용 계획(`DRAFT`)을 바로 찾을 수 있습니다(`X-Datanav-No-Log: 1` 자동 적용).

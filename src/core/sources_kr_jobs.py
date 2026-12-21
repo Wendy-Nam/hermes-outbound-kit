@@ -10,6 +10,7 @@ import src as _src_bootstrap  # noqa: E402,F401
 Isolated per-board parsers so site HTML/JSON schema changes can be updated in one small file.
 """
 import csv
+from datetime import date, datetime, timedelta, timezone
 import html
 from html.parser import HTMLParser
 import io
@@ -39,7 +40,6 @@ from sources_common import (
     load_fixture,
     normalize_date,
     source_id_from_url,
-    utc_now,
 )
 
 # ---------------------------------------------------------------------------
@@ -51,6 +51,7 @@ ALIASES = {
     "title": ("title", "position", "job_title", "포지션", "공고명", "직무"),
     "url": ("url", "link", "링크", "공고url", "공고_url"),
     "published_at": ("published_at", "date", "posted_at", "게시일", "등록일", "발견"),
+    "deadline_at": ("deadline_at", "closing_date", "마감일"),
     "stack": ("stack", "skills", "tech_stack", "기술스택", "스택"),
     "source": ("source", "board", "보드"),
     "source_id": ("source_id", "posting_id", "id", "공고id"),
@@ -58,6 +59,19 @@ ALIASES = {
     "description": ("description", "summary", "jd", "내용", "주요업무"),
     "experience": ("experience", "career", "경력"),
 }
+
+KST = timezone(timedelta(hours=9))
+
+
+def job_deadline_passed(value: Any, today: date) -> bool:
+    deadline = normalize_date(value)
+    if not deadline:
+        return False
+    try:
+        parsed = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return (parsed.astimezone(KST) if parsed.tzinfo else parsed).date() < today
 
 
 def _lookup(row: dict[str, Any], field_name: str) -> Any:
@@ -118,7 +132,25 @@ def read_job_rows(path: str, format_name: str = "auto") -> tuple[str, list[Any] 
     except json.JSONDecodeError as exc:
         return "invalid_response", None, f"JSON parse failed at line {exc.lineno}"
     if isinstance(data, dict):
-        data = data.get("records", data.get("items", data.get("postings")))
+        rows = data.get("records", data.get("items", data.get("postings")))
+        # Older reviewed reports kept the deadline only on the evidence row.
+        channels = data.get("channels")
+        if data.get("review_state") == "reviewed" and isinstance(rows, list) and isinstance(channels, list):
+            deadlines = {}
+            for channel in channels:
+                if not isinstance(channel, dict) or channel.get("id") != "jobs":
+                    continue
+                for row in channel.get("rows") or []:
+                    if isinstance(row, dict) and row.get("deadline_at"):
+                        evidence_url = canonical_url(row.get("evidence_url"))
+                        if evidence_url:
+                            deadlines[evidence_url] = row["deadline_at"]
+            rows = [
+                {**row, "deadline_at": deadlines.get(canonical_url(row.get("url")))}
+                if isinstance(row, dict) and not row.get("deadline_at") else row
+                for row in rows
+            ]
+        data = rows
     if not isinstance(data, list):
         return "invalid_response", None, "job JSON must be a list or contain records/items/postings"
     return "ok", data, None
@@ -168,6 +200,9 @@ def normalize_job_rows(rows: Iterable[Any], retrieved_at: str, source_default: s
             "review_required": company is None,
             "evidence": evidence(source, sid, url, retrieved_at, raw),
         }
+        deadline = normalize_date(_lookup(raw, "deadline_at"))
+        if deadline:
+            record["deadline_at"] = deadline
         records.append(record)
     status = "ok" if records else ("invalid_response" if errors else "empty")
     label = source_default if not source_names else (next(iter(source_names)) if len(source_names) == 1 else "mixed-job-import")
@@ -253,7 +288,7 @@ def normalize_wanted(payload: Any, query: str, retrieved_at: str, limit: int = 2
             for t in (skill_tags if isinstance(skill_tags, list) else [])
         ]
         url = f"https://www.wanted.co.kr/wd/{urllib.parse.quote(native_id, safe='')}"
-        published = normalize_date(raw.get("confirm_time") or raw.get("created_at") or raw.get("due_time"))
+        published = normalize_date(raw.get("confirm_time") or raw.get("created_at"))
         records.append({
             "schema_version": SCHEMA_VERSION, "record_type": "job_posting",
             "source": source, "source_id": sid,
@@ -261,6 +296,7 @@ def normalize_wanted(payload: Any, query: str, retrieved_at: str, limit: int = 2
             "company_confidence": "public_listing" if company else "unknown",
             "title": title, "description": None,
             "url": url, "published_at": published,
+            "deadline_at": normalize_date(raw.get("due_time")),
             "stack": extract_tech_stack(title, raw_stack),
             "location": location,
             "experience": experience,
@@ -314,7 +350,8 @@ def enrich_wanted_detail(record: dict[str, Any], *, opener=None) -> dict[str, An
     if not record.get("location") and (address.get("full_location") or address.get("location")):
         record["location"] = clean_text(address.get("full_location") or address.get("location")) or None
     if not record.get("published_at"):
-        record["published_at"] = normalize_date(job.get("confirm_time") or job.get("due_time"))
+        record["published_at"] = normalize_date(job.get("confirm_time") or job.get("created_at"))
+    record["deadline_at"] = normalize_date(job.get("due_time")) or record.get("deadline_at")
     record["detail_fetched"] = True
     return record
 
@@ -413,7 +450,7 @@ class _SaraminCardParser(HTMLParser):
         self.company: str = ""
         self.conditions: list[str] = []
         self.sectors: list[str] = []
-        self.date_text: str = ""
+        self.date_labels: list[str] = []
         self._stack: list[tuple[str, str]] = []
         self._buf: list[str] = []
         self._capture: str | None = None
@@ -470,28 +507,32 @@ class _SaraminCardParser(HTMLParser):
                     self.conditions.append(text)
                 elif self._capture == "sector":
                     self.sectors.append(text)
-                elif self._capture == "date" and not self.date_text:
-                    self.date_text = text
+                elif self._capture == "date":
+                    self.date_labels.append(text)
             self._capture = None
             self._buf = []
         if self._stack:
             self._stack.pop()
 
 
-def _parse_saramin_date(text: str, retrieved_at: str) -> str | None:
-    if not text:
-        return None
-    normalized = normalize_date(text)
-    if normalized:
-        return normalized
-    m = re.search(r"(\d{1,2})[./](\d{1,2})", text)
-    if m:
-        ref = normalize_date(retrieved_at) or utc_now()
-        year = int(ref[:4])
-        mo, day = int(m.group(1)), int(m.group(2))
-        if 1 <= mo <= 12 and 1 <= day <= 31:
-            return f"{year:04d}-{mo:02d}-{day:02d}"
-    return None
+def _saramin_dates(labels: list[str]) -> tuple[str | None, str | None]:
+    """Only use a complete date when its label identifies the event."""
+    published_at = deadline_at = None
+    for label in labels:
+        match = re.search(
+            r"(등록(?:일)?|게시(?:일)?|접수\s*시작(?:일)?|시작일|마감(?:일)?)"
+            r"[\s:]*((?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})(?!\d)",
+            label,
+        )
+        if not match:
+            continue
+        name, date_text = match.groups()
+        date = normalize_date(date_text)
+        if name.startswith("마감"):
+            deadline_at = deadline_at or date
+        else:
+            published_at = published_at or date
+    return published_at, deadline_at
 
 
 def normalize_saramin_html(
@@ -553,11 +594,11 @@ def normalize_saramin_html(
         experience = ", ".join(card.conditions[1:4]) if len(card.conditions) > 1 else None
         sectors = [s for s in card.sectors if s and s != "외"]
         stack = extract_tech_stack(f"{title} {' '.join(sectors)}", sectors[:8] if sectors else None)
-        published = _parse_saramin_date(card.date_text, retrieved_at)
+        published, deadline = _saramin_dates(card.date_labels)
         url = f"https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx={native_id}"
         evidence_raw = {
             "rec_idx": native_id, "title": title, "company": company,
-            "location": location, "sectors": sectors, "query": query,
+            "location": location, "sectors": sectors, "query": query, "date_labels": card.date_labels,
         }
         records.append({
             "schema_version": SCHEMA_VERSION, "record_type": "job_posting",
@@ -566,7 +607,7 @@ def normalize_saramin_html(
             "company_confidence": "public_listing" if company else "unknown",
             "title": title,
             "description": ("분야: " + ", ".join(sectors[:8])) if sectors else None,
-            "url": url, "published_at": published,
+            "url": url, "published_at": published, "deadline_at": deadline,
             "stack": stack, "location": location,
             "experience": experience,
             "sector_candidate": sectors[0] if sectors else None,
@@ -580,6 +621,48 @@ def normalize_saramin_html(
     })
 
 
+def _enrich_public_job_detail(record: dict[str, Any], *, opener=None) -> None:
+    source = record["source"]
+    if source == "saramin-public-search":
+        native_id = record["source_id"].split(":", 1)[-1]
+        if not re.fullmatch(r"\d{4,12}", native_id):
+            return
+        url = f"https://m.saramin.co.kr/job-search/view?rec_idx={native_id}"
+    else:
+        url = record["url"]
+    status, raw, _ = fetch_bytes(url, source + "-detail", retries=0, opener=opener)
+    if status != "ok" or raw is None:
+        record["date_detail_status"] = status
+        return
+    page = raw.decode("utf-8", errors="replace")
+    if source == "jobkorea-public-search":
+        positions = [
+            clean_text(title) for title in re.findall(
+                r'<strong\b[^>]*data-sentry-component=["\']PositionCardTitle["\'][^>]*>(.*?)</strong>',
+                page, re.I | re.S,
+            )
+        ]
+        duties = [position for position in dict.fromkeys(positions) if position and position != record["title"]]
+        if duties:
+            record["description"] = " / ".join(duties[:4])[:600]
+            record["detail_evidence_url"] = url
+    labels = [
+        f"{name} {date}" for name, date in re.findall(
+            r'<dt\b[^>]*>\s*(시작일|등록일|게시일|마감일)\s*</dt>'
+            r'\s*(?:</div>\s*)?<dd\b[^>]*>\s*(\d{4}[./-]\d{1,2}[./-]\d{1,2})',
+            page, re.I,
+        )
+    ]
+    published, deadline = _saramin_dates(labels)
+    if published:
+        record["published_at"] = published
+    if deadline:
+        record["deadline_at"] = deadline
+    record["date_detail_status"] = "ok" if published or deadline else "unconfirmed"
+    if published or deadline:
+        record["date_evidence_url"] = url
+
+
 def collect_saramin(
     query: str,
     limit: int,
@@ -587,6 +670,7 @@ def collect_saramin(
     retrieved_at: str,
     *,
     pages: int = 1,
+    fetch_details: bool = False,
     delay: float = 0.8,
     opener=None,
 ) -> SourceResult:
@@ -648,6 +732,12 @@ def collect_saramin(
         if page_num < max_pages and delay > 0:
             time.sleep(delay)
 
+    if fetch_details:
+        for record in all_records[:min(limit, 8)]:
+            _enrich_public_job_detail(record, opener=opener)
+            if delay > 0:
+                time.sleep(min(delay, 0.4))
+
     final_status = "ok" if all_records else ("invalid_response" if all_errors else "empty")
     return SourceResult(final_status, source, all_records[:limit], all_errors, {
         "query": query, "bounded_pages": pages_fetched, "bounded_limit": limit,
@@ -687,6 +777,38 @@ def _extract_jobkorea_next_data(page: str) -> list[dict[str, Any]]:
     return found
 
 
+def _extract_jobkorea_cards(page: str) -> list[dict[str, Any]]:
+    """Read titles and employers from server-rendered public CardJob markup."""
+    cards = re.split(r'<div\b[^>]*\bdata-sentry-component=["\']CardJob["\'][^>]*>', page, flags=re.I)[1:]
+    items = []
+    for card in cards:
+        title_link = re.search(
+            r'<a\b(?=[^>]*\bdata-sentry-component=["\']Title["\'])'
+            r'[^>]*\bhref=["\'](?:https://www\.jobkorea\.co\.kr)?/Recruit/GI_Read/(\d{4,12})'
+            r'(?=[?"\'])[^>]*>(.*?)</a>',
+            card, re.I | re.S,
+        )
+        if not title_link:
+            continue
+        native_id = title_link.group(1)
+        title = clean_text(title_link.group(2))
+        if not title:
+            continue
+        # The employer name is the first caption in the link immediately after the title.
+        employer = re.match(
+            r'\s*</div>\s*<span\b[^>]*>\s*<a\b[^>]*\bhref=["\']'
+            r'(?:https://www\.jobkorea\.co\.kr)?/Recruit/GI_Read/' + native_id
+            + r'(?=[?"\'])[^>]*>\s*<span\b[^>]*>(.*?)</span>',
+            card[title_link.end():], re.I | re.S,
+        )
+        items.append({
+            "giNo": native_id, "title": title,
+            "companyName": clean_text(employer.group(1)) if employer else "",
+            "rendered_component": "CardJob",
+        })
+    return items
+
+
 def normalize_jobkorea_html(
     raw: bytes | str,
     query: str,
@@ -704,9 +826,11 @@ def normalize_jobkorea_html(
     errors: list[str] = []
     seen: set[str] = set()
 
-    # Strategy 1: __NEXT_DATA__ structured payload
-    next_items = _extract_jobkorea_next_data(page)
-    for item in next_items[:limit]:
+    # Prefer current public cards and support older structured responses.
+    items = _extract_jobkorea_cards(page) or _extract_jobkorea_next_data(page)
+    for item in items:
+        if len(records) >= limit:
+            break
         gi = str(item.get("gNo") or item.get("giNo") or "").strip()
         title = clean_text(item.get("gTitle") or item.get("giTitle") or item.get("title") or "")
         if not gi or not re.fullmatch(r"\d{4,12}", gi) or not title:
@@ -729,7 +853,8 @@ def normalize_jobkorea_html(
             "company_confidence": "public_listing" if company else "unknown",
             "title": title, "description": (", ".join(tags[:8]) if tags else None),
             "url": url,
-            "published_at": normalize_date(item.get("regDt") or item.get("editDt") or item.get("closeDt")),
+            "published_at": normalize_date(item.get("regDt")),
+            "deadline_at": normalize_date(item.get("closeDt")),
             "stack": extract_tech_stack(f"{title} {' '.join(tags)}", tags[:8] if tags else None),
             "location": location, "experience": exp,
             "review_required": company is None,
@@ -817,6 +942,7 @@ def collect_jobkorea(
     retrieved_at: str,
     *,
     pages: int = 1,
+    fetch_details: bool = False,
     delay: float = 0.8,
     opener=None,
 ) -> SourceResult:
@@ -869,6 +995,12 @@ def collect_jobkorea(
             break
         if page_num < max_pages and delay > 0:
             time.sleep(delay)
+
+    if fetch_details:
+        for record in all_records[:min(limit, 8)]:
+            _enrich_public_job_detail(record, opener=opener)
+            if delay > 0:
+                time.sleep(min(delay, 0.4))
 
     final_status = "ok" if all_records else ("invalid_response" if all_errors else "empty")
     return SourceResult(final_status, source, all_records[:limit], all_errors, {
@@ -934,7 +1066,8 @@ def normalize_jumpit(payload: Any, query: str, retrieved_at: str, limit: int = 2
             "title": title,
             "description": f"직무분류: {category}" if category else None,
             "url": url,
-            "published_at": normalize_date(raw.get("publishedAt") or raw.get("closedAt")),
+            "published_at": normalize_date(raw.get("publishedAt")),
+            "deadline_at": normalize_date(raw.get("closedAt")),
             "stack": extract_tech_stack(title, raw_stack),
             "location": location, "experience": exp,
             "sector_candidate": category,
@@ -966,6 +1099,8 @@ def enrich_jumpit_detail(record: dict[str, Any], *, opener=None) -> dict[str, An
     if status != "ok" or not isinstance(payload, dict):
         return record
     detail = payload.get("result") if isinstance(payload.get("result"), dict) else payload
+    record["published_at"] = normalize_date(detail.get("publishedAt")) or record.get("published_at")
+    record["deadline_at"] = normalize_date(detail.get("closedAt")) or record.get("deadline_at")
     parts = []
     for label, key in (("주요업무", "responsibility"), ("자격요건", "qualifications"), ("우대사항", "preferredRequirements")):
         text = clean_text(detail.get(key))

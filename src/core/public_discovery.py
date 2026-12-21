@@ -131,10 +131,21 @@ def _matches_council(listed: str, council: str) -> bool:
     return any("".join(words[start:]) == council for start in range(len(words)))
 
 
-def _project_quotes(body: str, project: str, keyword: str) -> list[str]:
-    words = re.compile(re.escape(project), re.IGNORECASE)
+_FISCAL_REFERENCE = re.compile(
+    r"(?<![0-9])(20[0-9]{2})\s*년(?:도)?[^0-9。.!?]{0,65}?"
+    r"(?:추가경정예산|추경예산|본예산|당초예산|세입예산|세출예산|예산안)"
+)
+
+
+def _project_quotes(
+    body: str, project: str, keyword: str, fiscal_year: int, *, require_fiscal: bool = False,
+) -> list[str]:
+    words = re.compile(r"\s*".join(map(re.escape, re.sub(r"\s+", "", project))), re.IGNORECASE)
     excerpts = []
     for match in words.finditer(body):
+        references = list(_FISCAL_REFERENCE.finditer(body[max(0, match.start() - 1800):match.start()]))
+        if (references and int(references[-1][1]) != fiscal_year) or (require_fiscal and not references):
+            continue
         excerpt = body[max(0, match.start() - 70):match.end() + 70].strip()
         if excerpt not in excerpts:
             excerpts.append(excerpt)
@@ -144,7 +155,7 @@ def _project_quotes(body: str, project: str, keyword: str) -> list[str]:
 
 
 def find_minutes(agency: str, project: str, year: int, keyword: str = "") -> dict:
-    """Look for the exact public project in meeting minutes from its council and year."""
+    """Look for the public project in its council’s meetings for the target budget year."""
     from public_documents import read_document
 
     agency, project, keyword = (" ".join(text.split()) for text in (agency, project, keyword))
@@ -156,8 +167,39 @@ def find_minutes(agency: str, project: str, year: int, keyword: str = "") -> dic
     council = _council_name(agency)
     queries = [f"{agency} {keyword}"] if keyword else []
     queries.extend((f"{agency} {project}", project))
+    short_project = re.sub(r"^(?:상수도관|상수관)\s+", "", project)
+    if short_project != project:
+        queries.append(short_project)
     checked = set()
     failed_searches = failed_reads = read_count = 0
+    older_rows = {}
+
+    def read_match(row, prior_year=False):
+        nonlocal read_count, failed_reads
+        try:
+            body = " ".join(read_document(row["url"]).split())
+        except ValueError:
+            failed_reads += 1
+            return None
+        header = body[:2000]
+        header_day = _MEETING_DATE.search(header)
+        if (
+            not header_day
+            or _header_date(header) != row["date"]
+            or not re.search(r"(?:(?<!\w)|제[0-9]+회\s*)" + re.escape(council) + r"(?!\w)", header[:header_day.start()])
+        ):
+            failed_reads += 1
+            return None
+        read_count += 1
+        quotes = _project_quotes(body[header_day.end():], project, keyword, year, require_fiscal=prior_year)
+        if not quotes:
+            return None
+        note = "회의록에서 같은 기관·사업명을 확인했습니다."
+        if prior_year:
+            note += f" 전년도 회의에서 {year}년도 예산을 다룬 발언입니다."
+        return {"status": "발언 확인", "source": row["url"], "quotes": quotes,
+                "note": note, "date": row["date"]}
+
     for query in dict.fromkeys(queries):
         try:
             rows = _parse_rows(_search_page(query), MAX_RESULTS)
@@ -168,35 +210,21 @@ def find_minutes(agency: str, project: str, year: int, keyword: str = "") -> dic
         for row in rows:
             if (
                 row["url"] in checked
-                or not row["date"].startswith(f"{year}-")
+                or not row["date"].startswith((f"{year}-", f"{year - 1}-"))
                 or not _matches_council(row["council"], council)
             ):
                 continue
             checked.add(row["url"])
-            try:
-                body = " ".join(read_document(row["url"]).split())
-            except ValueError:
-                failed_reads += 1
+            if row["date"].startswith(f"{year - 1}-"):
+                older_rows[row["url"]] = row
                 continue
-            header = body[:2000]
-            header_day = _MEETING_DATE.search(header)
-            if (
-                not header_day
-                or _header_date(header) != row["date"]
-                or not re.search(r"(?<!\w)" + re.escape(council) + r"(?!\w)", header[:header_day.start()])
-            ):
-                failed_reads += 1
-                continue
-            read_count += 1
-            quotes = _project_quotes(body[header_day.end():], project, keyword)
-            if quotes:
-                return {
-                    "status": "발언 확인",
-                    "source": row["url"],
-                    "quotes": quotes,
-                    "note": "회의록에서 같은 기관·연도·사업명을 확인했습니다.",
-                    "date": row["date"],
-                }
+            match = read_match(row)
+            if match:
+                return match
+    for row in older_rows.values():
+        match = read_match(row, prior_year=True)
+        if match:
+            return match
 
     failed = failed_searches == len(set(queries)) or (failed_reads > 0 and read_count == 0)
     note = "지방의정포털 검색 결과 또는 회의록 원문을 확인할 수 없었습니다." if failed else (

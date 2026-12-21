@@ -79,6 +79,22 @@ def check_doc(kind, source, agency, project, year, keyword="", line=""):
     try:
         online = "://" in source
         result["source"] = validate_public_document_url(source) if online else Path(source).name
+        if kind == "budget" and online:
+            from public_archives import review_water_expense
+            listed = review_water_expense(result["source"], agency, year, project)
+            if listed:
+                if line:
+                    row = re.fullmatch(r"(.+?)\s*[:|·]?\s+([0-9][0-9,]*)\s*(천원|원)?", clean(line))
+                    official = listed["history"][0]["quote"]
+                    recorded = official.rsplit("=", 1)[0].strip()[1:].split("  ", 1)[0].strip()
+                    if row and compact(row[1]) in (compact(project), compact(recorded)):
+                        units = 1 if row[3] == "원" else 1000
+                        value_matches = int(row[2].replace(",", "")) * units == listed["amount_won"]
+                    else:
+                        value_matches = False
+                    if not value_matches:
+                        return dict(result, note="검토한 행의 사업명과 금액이 공식 예산서와 일치하지 않습니다.")
+                return listed
         body = read_document(source)
     except ValueError as err:
         return dict(result, status="열람 실패", note=str(err))
@@ -194,8 +210,7 @@ def check(args):
         raise ValueError("기관명, 사업명(2~160자), 회계연도(2000~2100)를 확인하세요.")
     if args.command == "auto":
         agency = re.sub(r"(?<=[시군구도])청$", "", agency)
-        if agency == "서울시":
-            agency = "서울특별시"
+        agency = {"서울시": "서울특별시", "울산시": "울산광역시"}.get(agency, agency)
     if args.keyword and not (2 <= len(clean(args.keyword)) <= 100):
         raise ValueError("회의록 검색어는 2~100자입니다.")
     if args.budget_line and (not args.budget or len(args.budget_line) > 180):

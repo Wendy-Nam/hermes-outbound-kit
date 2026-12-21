@@ -122,10 +122,12 @@ def _card(row: dict) -> str:
     notice_link = _link(details.get("notice_url"), "공식 고시 열기") if isinstance(details, dict) else ""
     if notice_link:
         detail_label += f'<p>{notice_link}</p>'
+    priority = row.get("priority")
+    rank = f"{priority}순위 · " if type(priority) is int and priority > 0 else ""
     fit = f'<dl><dt>제품과의 연결</dt><dd>{_text(row["fit"])}</dd></dl>' if row.get("fit") else ""
     parts = [
         '<article class="card"><div class="card-head">',
-        f'<p>{_text(row.get("company"))}</p><span class="status {status}">{STATUS[status]}</span></div>',
+        f'<p>{rank}{_text(row.get("company"))}</p><span class="status {status}">{STATUS[status]}</span></div>',
         f'<h4>{_text(row.get("title"))}</h4>',
         f'<p class="meta stage">{_text(row.get("stage"))}{date_label}</p>',
         '<div class="evidence"><p class="label">원문에서 확인한 내용</p>',

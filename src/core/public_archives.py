@@ -11,9 +11,11 @@ from public_documents import _decode, _download, _extract_pdf, validate_public_d
 from sources_common import _NoRedirect
 
 SEOUL = "https://news.seoul.go.kr"
+ULSAN_BUDGET = "https://www.ulsan.go.kr/u/tax/contents.ulsan"
 CHUNCHEON = "https://www.chuncheon.go.kr/cityhall/administrative-info/"
 # Only catalogue roots. The publication and attachment addresses change every year.
 INDEX = {
+    "울산광역시": {"budget": (ULSAN_BUDGET + "?mId=001003001001000000",)},
     "서울특별시": {
         "plan": (SEOUL + "/gov/archives/category/admin-news_c1/intro_admin_c1/seoul_report-n1",
                  SEOUL + "/welfare/archives/category/welfare-policy_c1/major-policy-plan-n1",
@@ -31,6 +33,7 @@ INDEX = {
 }
 INTERESTS = (
     ("육아|아이|엄마|아빠|여성|가족|양육|아동|보육|출생", "여성가족|아동|보육|복지|welfare/"),
+    ("상수|수도관|누수|관망", "상수도사업|시설관리|수도"),
     ("교통|버스|자전거|지하철|철도|주차|택시|동행카드", "교통|도로|traffic/"),
     ("체육|스포츠|태권도|수영|경기장|관광", "체육|관광|문화"),
     ("건강|의료|방역", "건강|보건"),
@@ -75,7 +78,8 @@ class Page(HTMLParser):
     def __init__(self, url, raw):
         super().__init__()
         self.url, self.title, self.section = url, "", ""
-        self.links, self.recent = [], []
+        self.links, self.recent, self.years = [], [], {}
+        self.year_menu, self.year_value = False, ""
         self.in_title, self.hidden, self.href = False, 0, ""
         self.feed(raw)
         self.close()
@@ -87,10 +91,18 @@ class Page(HTMLParser):
             return
         if tag == "title":
             self.in_title = True
+        if self.url.startswith(ULSAN_BUDGET + "?"):
+            attributes = dict(attrs)
+            if tag == "select":
+                self.year_menu = attributes.get("name") == "mId"
+            if tag == "option" and self.year_menu:
+                value = attributes.get("value") or ""
+                self.year_value = value if re.fullmatch(r"[0-9]{18}", value) else ""
         if tag == "a":
             self.href = dict(attrs).get("href") or ""
             self.before = " ".join(self.recent[-4:])[-165:]
             self.anchor = []
+            self.link_title = (dict(attrs).get("title") or "")[:300]
         if tag == "img" and self.href:
             self.anchor.append(dict(attrs).get("alt") or "")
 
@@ -98,6 +110,8 @@ class Page(HTMLParser):
         if self.hidden or not data.strip():
             return
         text = " ".join(data.split())
+        if self.year_value and re.fullmatch(r"20[0-9]{2}", text):
+            self.years[int(text)] = self.year_value
         if self.in_title:
             self.title += text
         if self.href:
@@ -110,6 +124,10 @@ class Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag in ("script", "style", "template"):
             self.hidden = max(0, self.hidden-1)
+        if tag == "option":
+            self.year_value = ""
+        if tag == "select":
+            self.year_menu = False
         if tag == "title":
             self.in_title = False
         if tag != "a" or not self.href:
@@ -120,9 +138,18 @@ class Page(HTMLParser):
         try:
             url = validate_public_document_url(urljoin(self.url, href))
             if self.url.startswith("https://search.naver.com/") or urlsplit(url).hostname == urlsplit(self.url).hostname:
-                self.links.append(Link(url, " ".join(self.anchor)[:300], self.before, self.section))
+                label = " ".join(self.anchor)[:300]
+                if label == "첨부파일" and _ulsan_attachment(url):
+                    label = self.link_title
+                self.links.append(Link(url, label, self.before, self.section))
         except ValueError:
             pass
+
+
+def _ulsan_attachment(url):
+    parsed = urlsplit(url)
+    return (parsed.netloc == "www.ulsan.go.kr" and parsed.path == "/u/media/data.do"
+            and re.fullmatch(r"mediaId=MEDIA_[0-9]+", parsed.query) is not None)
 
 
 def read_page(url):
@@ -185,6 +212,14 @@ def portals(agency, year, kind, project, problems):
             problems.append(str(exc))
             continue
         trusted = agency in INDEX
+        if agency == "울산광역시" and kind == "budget" and page.years.get(year):
+            annual_url = ULSAN_BUDGET + "?" + urlencode({"mId": page.years[year]})
+            if page.url != annual_url:
+                try:
+                    page = read_page(annual_url)
+                except ValueError as exc:
+                    problems.append(str(exc))
+                    continue
         if not trusted and not has_agency(page.title, agency):
             continue
         if re.search(topic, flat(page.title)) and not SKIP.search(flat(page.title)):
@@ -219,7 +254,8 @@ def files(page, agency, year, kind, project):
         return []
     results, seen = [], set()
     for link in page.links:
-        if link.url in seen or not ATTACHMENT.search(link.url):
+        ulsan = agency == "울산광역시" and kind == "budget" and _ulsan_attachment(link.url)
+        if link.url in seen or (not ulsan and not ATTACHMENT.search(link.url)):
             continue
         label = flat(link.label)
         nearby = flat(link.before)
@@ -240,7 +276,12 @@ def files(page, agency, year, kind, project):
             if not annual or "추경" in title or "추가경정" in title:
                 continue
             number = 0
-            if agency == "춘천시":
+            if ulsan:
+                # Attachment titles mark the fiscal year and adopted expenditure file.
+                allowed = rf"^\[새창\]{year}년예산서_당초_.*(?:지출예산서|세출예산사업명세서)다운로드$"
+                if not re.fullmatch(allowed, label):
+                    continue
+            elif agency == "춘천시":
                 section = re.findall(r"(?:당초|제(\d+)[회차]추)", context)
                 if not section:
                     continue
@@ -267,7 +308,7 @@ def files(page, agency, year, kind, project):
             display = link.label
             if agency == "춘천시":
                 display = label if number else "당초 일반회계"
-            elif "세출예산사업명세서" in nearby:
+            elif not ulsan and "세출예산사업명세서" in nearby:
                 display = link.before.split("세출예산사업명세서")[-1][-32:] or link.label
             results.append(File(link.url, page.url, display, number))
         seen.add(link.url)
@@ -339,6 +380,22 @@ def _empty(kind, problems, count):
             "quotes": [], "note": note, "checked": count}
 
 
+def review_water_expense(source, agency, year, project):
+    """Verify a selected attachment against its issuer's adopted budget listing."""
+    if agency != "울산광역시" or not _ulsan_attachment(source):
+        return None
+    for page in portals(agency, year, "budget", project, []):
+        candidates = files(page, agency, year, "budget", project)
+        for doc in candidates:
+            if doc.url != source or "상수도사업특별회계" not in doc.label:
+                continue
+            from public_budget import extract_water_expense
+            item = extract_water_expense(read_pdf(source), project)
+            if item:
+                return reconcile(doc, item, [doc], project, year, 1)
+    return None
+
+
 def research(agency, year, project, kind):
     """Bounded online search. Never use a plan figure as a budget."""
     problems, seen = [], set()
@@ -371,6 +428,9 @@ def research(agency, year, project, kind):
                             "note": f"{year}년 업무계획 PDF {result['page']}쪽. 계획서의 총사업비와 해당 연도 예산은 구분합니다."}
             else:
                 original = amounts(text, project, year, False)
+                if original is None and _ulsan_attachment(doc.url) and "상수도사업특별회계" in doc.label:
+                    from public_budget import extract_water_expense
+                    original = extract_water_expense(text, project)
                 if original:
                     matches.append((doc, original))
         if len(matches) > 1:

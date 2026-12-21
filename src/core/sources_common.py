@@ -53,8 +53,8 @@ WANTED_ENDPOINT = "https://www.wanted.co.kr/api/chaos/search/v1/results"
 WANTED_DETAIL_ENDPOINT = "https://www.wanted.co.kr/api/v4/jobs/{job_id}"
 SARAMIN_ENDPOINT = "https://www.saramin.co.kr/zf_user/search/recruit"
 JOBKOREA_ENDPOINT = "https://www.jobkorea.co.kr/Search/"
-JUMPIT_ENDPOINT = "https://api.jumpit.co.kr/api/positions"
-JUMPIT_DETAIL_ENDPOINT = "https://api.jumpit.co.kr/api/position/{job_id}"
+JUMPIT_ENDPOINT = "https://jumpit-api.saramin.co.kr/api/positions"
+JUMPIT_DETAIL_ENDPOINT = "https://jumpit-api.saramin.co.kr/api/position/{job_id}"
 G2B_ENDPOINTS = {k: v for k, v in G2B_STAGE_ENDPOINTS["bid_notice"].items() if k != "label"}
 G2B_BID_ENDPOINT = G2B_ENDPOINTS["servc"]
 G2B_ORDER_PLAN_ENDPOINT = G2B_STAGE_ENDPOINTS["order_plan"]["servc"]

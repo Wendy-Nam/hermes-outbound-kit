@@ -153,3 +153,40 @@ def extract_budget(
                 "prior_won": numbers[1 - current] * multiplier if amendment else None,
             }
     return result
+
+
+_WATER_DETAIL = re.compile(
+    rf"^\s*[○ㅇ]\s*(?P<label>.+?)\s{{2,}}(?P<rate>{_GROUPED_INTEGER})원"
+    rf"(?:\s*[×x]\s*(?P<count>{_GROUPED_INTEGER})식)?\s*=\s*(?P<amount>{_GROUPED_INTEGER})\s*$"
+)
+
+
+def extract_water_expense(text: str, project: str) -> dict | None:
+    """Read one verified expense row in the adopted water utility budget layout."""
+    target = _space_free(project)
+    shorter = re.sub(r"^(?:상수도관|상수관)(?=스마트누수탐사)", "", target)
+    results = []
+    for page, page_text in enumerate(text.split("\f"), start=1):
+        lines = page_text.splitlines()
+        if _units(lines) != {"천원"}:
+            continue
+        header = _space_free("\n".join(lines[:14]))
+        if not all(label in header for label in (
+            "사업예산", "상하수도", "정책사업", "단위사업", "세부사업", "전년도", "예산액", "증감",
+        )):
+            continue
+        for line in lines:
+            row = _WATER_DETAIL.fullmatch(line)
+            if not row or _space_free(row["label"]) not in {target, shorter}:
+                continue
+            amount_won = _number(row["amount"]) * 1000
+            if _number(row["rate"]) * _number(row["count"] or "1") != amount_won:
+                continue
+            basis = "상수도사업특별회계의 지출예산서 상세 항목"
+            if _space_free(row["label"]) != target:
+                basis += " · 회의록의 ‘상수도관’ 또는 ‘상수관’ 표기가 예산 항목에서 생략됨"
+            results.append({
+                "amount_won": amount_won, "page": page, "quote": line.strip(),
+                "unit": "천원", "basis": basis, "prior_won": None,
+            })
+    return results[0] if len(results) == 1 else None

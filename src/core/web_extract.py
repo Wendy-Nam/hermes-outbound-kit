@@ -552,7 +552,7 @@ def _load_image_bytes(source: str | Path, *, opener=None, timeout: int = 25) -> 
     return path.read_bytes(), guessed or "image/png", str(path)
 
 
-def _run_tesseract(image_bytes: bytes, mime_type: str) -> str:
+def _run_tesseract(image_bytes: bytes, mime_type: str, *, document: bool = False) -> str:
     binary = shutil.which("tesseract")
     if not binary:
         return ""
@@ -572,7 +572,20 @@ def _run_tesseract(image_bytes: bytes, mime_type: str) -> str:
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout.strip():
-                return re.sub(r"\n{3,}", "\n\n", proc.stdout).strip()
+                result = proc.stdout
+                # Mixed-language OCR can split Korean syllables and mistake them for English.
+                if document and re.search(r"(?:\b[가-힣] ){4}", result):
+                    try:
+                        retry = subprocess.run(
+                            [binary, str(tmp_path), "stdout", "-l", "kor", "--psm", "6"],
+                            capture_output=True, text=True, timeout=15, check=False,
+                        )
+                    except subprocess.TimeoutExpired:
+                        pass
+                    else:
+                        if retry.returncode == 0 and re.search(r"[가-힣]", retry.stdout):
+                            result = retry.stdout
+                return re.sub(r"\n{3,}", "\n\n", result).strip()
     finally:
         tmp_path.unlink(missing_ok=True)
     return ""
@@ -653,6 +666,7 @@ def extract_image_text(
     home: str | Path | None = None,
     opener=None,
     timeout: int = 45,
+    document: bool = False,
 ) -> dict[str, Any]:
     """Extract text from a local image or public image URL via tesseract or Vision API."""
     try:
@@ -668,7 +682,7 @@ def extract_image_text(
 
     # Tier 1: Local free Tesseract OCR
     try:
-        ocr_text = _run_tesseract(image_bytes, mime_type)
+        ocr_text = _run_tesseract(image_bytes, mime_type, document=document)
         if ocr_text:
             return {
                 "status": "ok",

@@ -33,6 +33,7 @@ import profile_presets
 import sources
 import vault_flow
 from paths import resolve_hermes
+from sources_kr_jobs import KST, job_deadline_passed
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -150,6 +151,18 @@ def acquire(scenario: str, mode: str, config: dict, source_path: str | None,
             raise ValueError("source_path는 심볼릭 링크가 아닌 일반 파일이어야 합니다.")
         result = (sources.import_jobs(path, "auto", retrieved_at) if scenario == "job_signal"
                   else sources.import_typed(path, "auto", record_type, retrieved_at))
+        if scenario == "job_signal" and result.status == "ok":
+            checked_at = datetime.fromisoformat(retrieved_at.replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                checked_at = checked_at.replace(tzinfo=timezone.utc)
+            today = checked_at.astimezone(KST).date()
+            active = [row for row in result.records if not job_deadline_passed(row.get("deadline_at"), today)]
+            expired_count = len(result.records) - len(active)
+            if expired_count:
+                result = sources.SourceResult(
+                    "ok" if active else "empty", result.source, active, result.errors,
+                    {**result.metadata, "skipped_closed_jobs": expired_count},
+                )
     elif scenario == "job_signal":
         providers = _resolve_job_providers(config)
         if not providers:
@@ -793,6 +806,8 @@ def run(config_path: str, home: str, output: str, vault: str, *, scenario: str |
             "source_status": envelope.status, "vault": vault_result,
             "automatic_send": False,
         }
+        if "skipped_closed_jobs" in envelope.metadata:
+            artifact["skipped_closed_jobs"] = envelope.metadata["skipped_closed_jobs"]
         _atomic_json(output_root / f"{run_id}.json", artifact)
         results.append(artifact)
 

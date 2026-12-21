@@ -20,6 +20,7 @@ import src as _src_bootstrap  # noqa: E402,F401
 
 import argparse
 import csv
+from datetime import date
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -260,18 +261,68 @@ def fetch_distributor_pages(
     return all_items, errors
 
 
+def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, Any]]:
+    from world import COLLECT, check_row
+
+    if report.get("review_state") != "reviewed":
+        raise ValueError("검토를 마친 해외 조사 JSON을 넣으세요. overseas discover --review와 --keep을 사용하세요.")
+    channels = report.get("channels")
+    if not isinstance(channels, list):
+        raise ValueError("해외 조사 JSON의 channels는 목록이어야 합니다.")
+
+    accepted_roles = {"distributor", "partner"} if mode == "distributor" else {"buyer"}
+    candidates = []
+    today = date.today()
+    for channel in channels:
+        if not isinstance(channel, dict):
+            raise ValueError("해외 조사 채널의 형식이 올바르지 않습니다.")
+        key = channel.get("id")
+        countries = channel.get("countries")
+        rows = channel.get("rows")
+        if not isinstance(key, str) or key not in COLLECT or not isinstance(countries, list) or not isinstance(rows, list):
+            raise ValueError("해외 조사 채널 또는 결과 목록의 형식이 올바르지 않습니다.")
+        for row in rows:
+            record = check_row(row, key, countries, today, (), ())
+            if not record:
+                raise ValueError("해외 조사 결과의 회사·역할·날짜·원문 주소를 확인하세요.")
+            if record["status"] == "closed" or record["role"] not in accepted_roles:
+                continue
+            candidates.append({
+                "company": record["company"],
+                "country": record["country"],
+                "description": record["quote"],
+                "source_url": record["evidence_url"],
+                "source_type": "reviewed_overseas_report",
+                "role": record["role"],
+                "next_step": record["next_step"],
+            })
+    return candidates
+
+
 def import_distributors_file(
     path: str | Path,
     *,
     target_countries: list[str] | None = None,
+    mode: str = "distributor",
 ) -> list[dict[str, Any]]:
-    """Import trade-show exhibitor list or overseas importer directory CSV/JSON."""
+    """Import optional reviewed discovery output or a supported candidate list."""
     target = Path(path).expanduser().absolute()
     if target.is_symlink() or not target.is_file():
         raise ValueError(f"읽을 수 있는 파일이 아닙니다: {path}")
+    reviewed = False
     if target.suffix.lower() == ".json":
         raw = json.loads(target.read_text(encoding="utf-8-sig"))
-        rows = raw.get("items", raw) if isinstance(raw, dict) else raw
+        if isinstance(raw, dict) and "channels" in raw:
+            rows = _reviewed_candidates(raw, mode)
+            reviewed = True
+        else:
+            rows = raw.get("items") if isinstance(raw, dict) else raw
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict)
+                or not any(sources.clean_text(row.get(key)) for key in ("company", "Company", "Exhibitor", "name", "Name"))
+                for row in rows
+            ):
+                raise ValueError("해외 업체 JSON은 회사명 필드가 있는 목록, items 목록 또는 검토를 마친 해외 조사 결과여야 합니다.")
     else:
         with target.open("r", encoding="utf-8-sig", newline="") as fh:
             rows = list(csv.DictReader(fh))
@@ -315,7 +366,8 @@ def import_distributors_file(
             "categories": cats,
             "description": desc[:1000],
             "source_url": sources.clean_text(row.get("source_url") or str(target.name)),
-            "source_type": "exhibitor_or_directory_file",
+            "source_type": "reviewed_overseas_report" if reviewed else "exhibitor_or_directory_file",
+            **({"role": row["role"], "next_step": row["next_step"]} if reviewed else {}),
         })
     return out
 
@@ -360,7 +412,7 @@ def score_distributor(
 
     # Axis 3: Distributor/Importer model & brand portfolio (0..25)
     role_matches = DISTRIBUTOR_ROLE_RX.findall(blob)
-    role_score = 18 if role_matches else 6
+    role_score = 18 if role_matches or cand.get("role") == "distributor" else 6
     comp_carried = [
         b for b in (competitor_brands or [])
         if b.strip() and b.casefold() in low
@@ -505,105 +557,113 @@ def _default_locale_for_country(country: str) -> str:
     return "en"
 
 
+# Keep the product wording separate from the templates. Only the sender supplies product facts.
+_OUTREACH_TEMPLATES = {
+    "en": {
+        "greeting": "Hi {company} team,",
+        "end_user": ("Question about {product}", "Would it make sense to discuss whether {product} could fit your work?"),
+        "distributor": ("Distribution inquiry about {product}", "Would you be open to discussing whether {product} could fit your portfolio?"),
+        "followup": "I'm following up on my note about {product}. Could you point me to the person who reviews this?",
+        "closing": "Best,",
+    },
+    "ja": {
+        "greeting": "{company} ご担当者様",
+        "end_user": ("{product}についてのご相談", "{product}が業務に合うか、一度お話を伺ってもよろしいでしょうか。"),
+        "distributor": ("{product}の取り扱いについて", "{product}のお取り扱いについて、ご相談できる余地はございますか。"),
+        "followup": "先日ご連絡した{product}について、ご担当の窓口をご教示いただけますでしょうか。",
+        "closing": "どうぞよろしくお願いいたします。",
+    },
+    "de": {
+        "greeting": "Guten Tag an das Team von {company},",
+        "end_user": ("Frage zu {product}", "Hätten Sie Interesse an einem Gespräch darüber, ob {product} zu Ihren Abläufen passt?"),
+        "distributor": ("Vertriebsanfrage zu {product}", "Wären Sie offen für ein Gespräch darüber, ob {product} in Ihr Portfolio passt?"),
+        "followup": "Ich wollte zu meiner Nachricht über {product} nachfragen. Wer wäre dafür die richtige Ansprechperson?",
+        "closing": "Freundliche Grüße",
+    },
+    "ko": {
+        "greeting": "{company} 담당자님, 안녕하세요.",
+        "end_user": ("{product} 관련 문의", "현재 업무에서 {product}를 써볼 여지가 있는지 짧게 이야기 나눌 수 있을까요?"),
+        "distributor": ("{product} 유통 협력 문의", "취급하시는 제품군에 {product}도 검토하실 여지가 있을까요?"),
+        "followup": "지난번 문의드린 {product} 건으로 한 번 더 연락드립니다. 검토하시는 담당자가 따로 계시면 알려 주실 수 있을까요?",
+        "closing": "감사합니다.",
+    },
+}
+
+_HANGUL = r"[ㄱ-ㆎ가-힣ᄀ-ᇿ]"
+_JAPANESE_SCRIPT = r"[ぁ-ヿ㐀-鿿]"
+
+
+def _draft_sequence(
+    cand: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    mode: str,
+    locale: str,
+    product_names: dict[str, str] | None,
+) -> dict[str, Any]:
+    lang = _default_locale_for_country(cand.get("country", "")) if locale == "auto" else locale.lower()
+    template = _OUTREACH_TEMPLATES[lang]
+    company = sources.clean_text(cand.get("company"))
+    product = sources.clean_text((product_names or {}).get(lang) or profile.get("product"))
+    sender_name = sources.clean_text(profile.get("sender_name"))
+    sender_company = sources.clean_text(profile.get("sender_company"))
+    sender_contact = sources.clean_text(profile.get("sender_contact"))
+
+    issues = []
+    if not company:
+        issues.append("후보 회사 이름을 확인하세요.")
+    script = _HANGUL if lang == "ja" else f"{_HANGUL}|{_JAPANESE_SCRIPT}"
+    if not product or (lang != "ko" and re.search(script, product)):
+        issues.append(f"{lang} 언어로 검토한 제품명을 --product-names 파일에 제공하세요.")
+    if any(not v or v in {"Name", "Company", "내 이름", "회사 이름", "내 회사", "내 회사명", "우리 회사"}
+           or re.search(r"[\[\]{}<>]", v) for v in (sender_name, sender_company)):
+        issues.append("발신자 이름과 발신 회사명을 설정하세요.")
+
+    if issues:
+        qa = {"passed": False, "score": 0, "language": lang, "channel": "email", "issues": issues, "warnings": []}
+        return {
+            "locale": lang,
+            "status": "needs_input",
+            "subject": "",
+            "touch_1": "",
+            "touch_2": "",
+            "qa_touch_1": qa,
+            "qa_touch_2": qa,
+        }
+
+    salutation = template["greeting"].format(company=company)
+    sign = " · ".join(x for x in (sender_name, sender_company, sender_contact) if x)
+    subject, question = (part.format(product=product) for part in template[mode])
+    followup = template["followup"].format(product=product)
+    touch1 = f"{salutation}\n\n{question}\n\n{template['closing']}\n{sign}"
+    touch2 = f"{salutation}\n\n{followup}\n\n{template['closing']}\n{sign}"
+    qa1 = copy_guard.lint_copy(touch1, subject=subject, language=lang, channel="email", touch_number=1)
+    qa2 = copy_guard.lint_copy(touch2, subject=subject, language=lang, channel="email", touch_number=2)
+    return {
+        "locale": lang,
+        "status": "draft",
+        "subject": subject,
+        "touch_1": touch1,
+        "touch_2": touch2,
+        "qa_touch_1": qa1,
+        "qa_touch_2": qa2,
+    }
+
+
 def draft_end_user_sequence(
     cand: dict[str, Any],
     profile: dict[str, Any],
     *,
     locale: str = "auto",
+    product_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Generate native (non-translated) 2-touch direct B2B end-user outreach copy + buyer checklist."""
-    lang = _default_locale_for_country(cand.get("country", "")) if locale == "auto" else locale.lower()
-    company = cand.get("company") or "Team"
-    country = cand.get("country") or "your region"
-    product = (profile.get("product") or "our B2B solution").strip()
-    val = (profile.get("value_proposition") or "").strip()
-    proof = (profile.get("proof_points") or "").strip()
-    s_name = (profile.get("sender_name") or "[Name]").strip()
-    s_comp = (profile.get("sender_company") or "[Company]").strip()
-    s_contact = (profile.get("sender_contact") or "").strip()
-    sign = " · ".join(x for x in (s_name, s_comp, s_contact) if x)
-    cats_hint = ", ".join((cand.get("categories") or [])[:2])
-
-    if lang == "ja":
-        subj = f"{company}様 {cats_hint or '業務運用'}に関する短い確認"
-        obs = f"{company}様の{cats_hint or '事業・製品'}に関する公開情報を拝見し、短くご連絡いたしました。"
-        touch1 = (
-            f"{company} ご担当者様\n\n"
-            f"初めてご連絡いたします。{s_comp}の{s_name}と申します。\n"
-            f"{obs}\n"
-            f"弊社は{product}を提供しており、{val or '現場の運用負荷と手作業を減らす支援を行っています'}。\n\n"
-            f"今期の優先課題でなければそのままお読み流しください。\n"
-            f"もし参考になりそうでしたら、導入事例と仕様をまとめた1ページ資料を先にお送りしてもよろしいでしょうか。\n\n"
-            f"よろしくお願いいたします。\n{sign}"
-        )
-        touch2 = (
-            f"{company} ご担当者様\n\n"
-            f"先日のメールに1点だけ補足いたします。{proof or '既存環境に合わせた小規模な検証（PoC）手順も1ページにまとめております。'}\n"
-            f"もし本件のご担当部署が別でしたら、お名前のみご教示いただけますと幸いです。\n\n"
-            f"よろしくお願いいたします。\n{sign}"
-        )
-    elif lang == "de":
-        subj = f"{company} / kurze Frage zu {cats_hint or 'Betrieb & Prozess'}"
-        obs = f"Ich habe Ihre öffentlichen Informationen zu {cats_hint or company} gesehen und wollte mich kurz melden."
-        touch1 = (
-            f"Guten Tag,\n\n"
-            f"{obs}\n"
-            f"Wir bei {s_comp} entwickeln {product} — {val or 'um manuelle Arbeitsschritte im laufenden Betrieb zu reduzieren'}.\n\n"
-            f"Falls das Thema dieses Quartal keine Priorität hat, ignorieren Sie diese Nachricht gern. "
-            f"Andernfalls sende ich Ihnen gern vorab eine 1-seitige Übersicht mit relevanten Praxisbeispielen.\n\n"
-            f"Freundliche Grüße\n{sign}"
-        )
-        touch2 = (
-            f"Guten Tag,\n\n"
-            f"kurzer Nachtrag: {proof or 'technische Spezifikationen und Sicherheitsnachweise liegen als 1-Pager vor.'}\n"
-            f"Sollte jemand anderes im Team dafür zuständig sein, freue ich mich über einen kurzen Hinweis.\n\n"
-            f"Freundliche Grüße\n{sign}"
-        )
-    elif lang == "ko":
-        subj = f"{company} {cats_hint or '현업 운영'} 관련 짧은 확인"
-        obs = f"{company}의 {cats_hint or '공개 자료'}를 보고 짧게 연락드립니다."
-        touch1 = (
-            f"{company} 담당자님, 안녕하세요. {s_comp} {s_name}입니다.\n\n"
-            f"{obs}\n"
-            f"저희는 {product}를 만들고 있고, {val or '비슷한 팀의 반복 운영 공수를 줄이는 일을 돕고 있습니다'}.\n\n"
-            f"지금 보시는 과제가 아니면 편하게 패스하셔도 되고, 참고만 필요하시면 짧은 1장 요약 보내드릴까요?\n\n"
-            f"감사합니다.\n{sign}"
-        )
-        touch2 = (
-            f"{company} 담당자님, 지난 메일에 한 줄만 덧붙입니다.\n"
-            f"{proof or '기존 환경 기준 적용 체크리스트 1장만 부담 없이 보내드릴 수 있습니다.'}\n"
-            f"혹시 이 영역 담당자분이 따로 계시면 안내 부탁드립니다.\n\n감사합니다.\n{sign}"
-        )
-    else:
-        subj = f"{company} / quick question on {cats_hint or 'operations'}".lower()
-        obs = f"Came across {company}'s work in {cats_hint or country} and wanted to send a quick note."
-        touch1 = (
-            f"Hi {company} team,\n\n"
-            f"{obs}\n"
-            f"We build {product} — {val or 'helping similar teams cut manual operational overhead'}.\n\n"
-            f"If this isn't on your radar this quarter, totally fine to skip — otherwise happy to send a short 1-page overview.\n\n"
-            f"Best,\n{sign}"
-        )
-        touch2 = (
-            f"Hi {company} team,\n\n"
-            f"Adding one quick detail: {proof or 'we have a 1-page spec and security/compliance summary ready to share.'}\n"
-            f"If someone else at {company} owns this area, I'd appreciate a quick pointer.\n\n"
-            f"Best,\n{sign}"
-        )
-
-    qa1 = copy_guard.lint_copy(touch1, subject=subj, language=lang if lang in ("ko", "en", "ja") else "en", channel="email", touch_number=1)
-    return {
-        "locale": lang,
-        "subject": subj,
-        "touch_1": touch1,
-        "touch_2": touch2,
-        "qa_touch_1": qa1,
-        "partner_checklist": [
-            "현장 실무 오너 및 최종 의사결정자(VP/Head/Director/Plant Manager) LinkedIn 확인",
-            "현재 사용 중인 기존 솔루션/장비 및 연동·보안·규제 요건(SOC2/GDPR/ISO/FDA 등)",
-            "초기 PoC/파일럿 범위와 예산 집행 분기 확인",
-        ],
-    }
+    seq = _draft_sequence(cand, profile, mode="end_user", locale=locale, product_names=product_names)
+    seq["partner_checklist"] = [
+        "실제 사용 부서와 구매 담당자 확인",
+        "기존 도구와 필요한 연동·보안 요건 확인",
+        "시험 도입 범위와 예산 검토 일정 확인",
+    ]
+    return seq
 
 
 def draft_distributor_sequence(
@@ -611,105 +671,15 @@ def draft_distributor_sequence(
     profile: dict[str, Any],
     *,
     locale: str = "auto",
+    product_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Generate native (non-translated) 2-touch distributor outreach copy + checklist."""
-    lang = _default_locale_for_country(cand.get("country", "")) if locale == "auto" else locale.lower()
-    company = cand.get("company") or "Partner"
-    country = cand.get("country") or "your market"
-    product = (profile.get("product") or "our product line").strip()
-    val = (profile.get("value_proposition") or "").strip()
-    proof = (profile.get("proof_points") or "").strip()
-    s_name = (profile.get("sender_name") or "[Name]").strip()
-    s_comp = (profile.get("sender_company") or "[Company]").strip()
-    s_contact = (profile.get("sender_contact") or "").strip()
-    sign = " · ".join(x for x in (s_name, s_comp, s_contact) if x)
-    brands_hint = ", ".join((cand.get("brands_carried") or [])[:2])
-    cats_hint = ", ".join((cand.get("categories") or [])[:2])
-
-    if lang == "ja":
-        subj = f"{company}様 取扱製品・日本代理店のご相談"
-        obs = f"御社が{brands_hint or cats_hint or '関連分野'}を取り扱われているのを拝見し、ご連絡いたしました。"
-        touch1 = (
-            f"{company} ご担当者様\n\n"
-            f"初めてご連絡いたします。{s_comp}の{s_name}と申します。\n"
-            f"{obs}\n"
-            f"弊社は韓国にて{product}を製造・供給しており、{val or '日本市場向けのパートナー様を探しております'}。\n\n"
-            f"今期の新規ライン追加のご予定がなければそのままお読み流しください。\n"
-            f"ご関心があれば、製品仕様書と認証・MOQ概要（1ページ）を先にお送りしてもよろしいでしょうか。\n\n"
-            f"よろしくお願いいたします。\n{sign}"
-        )
-        touch2 = (
-            f"{company} ご担当者様\n\n"
-            f"先日のメールに1点だけ補足いたします。{proof or 'サンプル出荷および日本語仕様書のご提供が可能です。'}\n"
-            f"もし輸入・仕入れのご担当部署が別でしたら、窓口のみご教示いただけますと幸いです。\n\n"
-            f"よろしくお願いいたします。\n{sign}"
-        )
-    elif lang == "de":
-        subj = f"Vertriebspartnerschaft / {s_comp} ({country})"
-        obs = f"Ich habe gesehen, dass {company} im Bereich {brands_hint or cats_hint or 'dieser Kategorie'} aktiv ist."
-        touch1 = (
-            f"Guten Tag,\n\n"
-            f"{obs}\n"
-            f"Wir bei {s_comp} entwickeln {product} und suchen einen verlässlichen B2B-Vertriebspartner für {country}.\n\n"
-            f"Falls Sie aktuell keine neuen Linien aufnehmen, ignorieren Sie diese Nachricht gern. "
-            f"Andernfalls sende ich Ihnen gern vorab ein 1-seitiges Datenblatt (Zertifizierungen, MOQ, Konditionen).\n\n"
-            f"Freundliche Grüße\n{sign}"
-        )
-        touch2 = (
-            f"Guten Tag,\n\n"
-            f"kurzer Nachtrag: {proof or 'Muster und technische Unterlagen sind kurzfristig verfügbar.'}\n"
-            f"Sollte jemand anderes im Einkauf zuständig sein, freue ich mich über einen kurzen Hinweis.\n\n"
-            f"Freundliche Grüße\n{sign}"
-        )
-    elif lang == "ko":
-        subj = f"{company} {country} 현지 유통·대리점 확인"
-        obs = f"{company}에서 {brands_hint or cats_hint or '관련 품목'}을 유통하시는 내용을 보고 짧게 연락드립니다."
-        touch1 = (
-            f"{company} 담당자님, 안녕하세요. {s_comp} {s_name}입니다.\n\n"
-            f"{obs}\n"
-            f"저희는 {product}를 공급하고 있으며, {country} 지역 파트너를 찾고 있습니다.\n\n"
-            f"지금 신규 라인을 보고 계시지 않으면 패스하셔도 되고, 스펙·인증·MOQ 1장 요약만 먼저 보내드릴까요?\n\n"
-            f"감사합니다.\n{sign}"
-        )
-        touch2 = (
-            f"{company} 담당자님, 지난 메일에 한 줄만 덧붙입니다.\n"
-            f"{proof or '테스트 샘플과 파트너 단가표를 바로 공유드릴 수 있습니다.'}\n"
-            f"혹시 소싱 담당자분이 따로 계시면 안내 부탁드립니다.\n\n감사합니다.\n{sign}"
-        )
-    else:
-        subj = f"{company} / {country} distribution inquiry".lower()
-        obs = (
-            f"Saw that {company} carries {brands_hint} in {country}."
-            if brands_hint
-            else f"Saw {company}'s catalog in {cats_hint or 'this category'} for {country}."
-        )
-        touch1 = (
-            f"Hi {company} team,\n\n"
-            f"{obs}\n"
-            f"We manufacture {product} in Korea and are looking for a local distributor in {country}.\n\n"
-            f"If you're not adding new lines this quarter, no worries at all — otherwise happy to send a 1-page spec, certification, and MOQ sheet.\n\n"
-            f"Best,\n{sign}"
-        )
-        touch2 = (
-            f"Hi {company} team,\n\n"
-            f"Quick note on my earlier email: {proof or 'samples and partner margin tiers are ready to share.'}\n"
-            f"If someone else handles new product sourcing at {company}, I'd appreciate a quick pointer.\n\n"
-            f"Best,\n{sign}"
-        )
-
-    qa1 = copy_guard.lint_copy(touch1, subject=subj, language=lang if lang in ("ko", "en", "ja") else "en", channel="email", touch_number=1)
-    return {
-        "locale": lang,
-        "subject": subj,
-        "touch_1": touch1,
-        "touch_2": touch2,
-        "qa_touch_1": qa1,
-        "partner_checklist": [
-            "취급 카테고리 중복 및 기존 경쟁 브랜드 독점 조항(Exclusivity) 여부",
-            "목표 국가 필수 인허가/인증(CE/FDA/PMDA/KC 등) 수입자 명의 보유 여부",
-            "초기 MOQ, 파트너 마진 구조, A/S·현지 재고 대응 가능 여부",
-        ],
-    }
+    seq = _draft_sequence(cand, profile, mode="distributor", locale=locale, product_names=product_names)
+    seq["partner_checklist"] = [
+        "취급 제품과 기존 브랜드의 독점 계약 여부 확인",
+        "현지 인증이 필요한지와 판매사가 맡는 범위 확인",
+        "초기 주문 수량, 판매 조건, 재고·사후 지원 범위 확인",
+    ]
+    return seq
 
 
 def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | Path, *, mode: str = "end_user") -> dict[str, Any]:
@@ -733,6 +703,15 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
             else f"품목 {bd['category_fit']}/35 · 국가 {bd['country_fit']}/25 · 유통/포트폴리오 {bd['channel_portfolio']}/25 · 인증/인프라 {bd['cert_infra']}/15"
         )
         checklist_title = "엔드유저 도입 확인 체크리스트" if mode == "end_user" else "대리점 파트너 확인 체크리스트"
+        if seq["status"] == "needs_input":
+            draft_notes = "## 초안 보류\n\n" + "\n".join(f"- {issue}" for issue in seq["qa_touch_1"]["issues"])
+        else:
+            draft_notes = (
+                f"## 1차 제안 초안 (`{seq['locale']}` · QA {seq['qa_touch_1']['score']}점)\n"
+                f"**Subject**: `{seq['subject']}`\n\n"
+                f"```text\n{seq['touch_1']}\n```\n\n"
+                f"## 2차 후속 연락\n\n```text\n{seq['touch_2']}\n```"
+            )
         md = (
             f"---\n"
             f'company: "{cand["company"]}"\n'
@@ -751,11 +730,7 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
             f"- **출처**: {cand['source_url']}\n"
             f"- **적합 점수**: **{sc['total']}점** ({sc['tier']}) — {bd_summary}\n"
             f"- **분석 메모**: {'; '.join(sc['notes'])}\n\n"
-            f"## 1차 제안 초안 (`{seq['locale']}` · QA {seq['qa_touch_1']['score']}점)\n"
-            f"**Subject**: `{seq['subject']}`\n\n"
-            f"```text\n{seq['touch_1']}\n```\n\n"
-            f"## 2차 팔로업 (Day +5)\n"
-            f"```text\n{seq['touch_2']}\n```\n\n"
+            f"{draft_notes}\n\n"
             f"## {checklist_title}\n"
             + "\n".join(f"- [ ] {x}" for x in seq["partner_checklist"])
             + "\n"
@@ -805,6 +780,7 @@ def run_distributor_pipeline(
     competitor_brands: list[str] | None = None,
     required_certs: list[str] | None = None,
     locale: str = "auto",
+    product_names: dict[str, str] | None = None,
     home: str | Path | None = None,
     vault: str | Path | None = None,
     opener=None,
@@ -825,7 +801,7 @@ def run_distributor_pipeline(
         candidates.extend(fetched)
         errors.extend(errs)
     if exhibitors_file:
-        candidates.extend(import_distributors_file(exhibitors_file, target_countries=target_countries))
+        candidates.extend(import_distributors_file(exhibitors_file, target_countries=target_countries, mode=mode))
 
     dnc_keys = {sources._norm_company_key(x) for x in (config.get("do_not_contact") or []) if isinstance(x, str)}
     if home:
@@ -855,7 +831,7 @@ def run_distributor_pipeline(
                 competitor_brands=competitor_brands,
                 required_certs=required_certs,
             )
-            seq = draft_end_user_sequence(cand, config, locale=locale)
+            seq = draft_end_user_sequence(cand, config, locale=locale, product_names=product_names)
         else:
             sc = score_distributor(
                 cand,
@@ -864,7 +840,7 @@ def run_distributor_pipeline(
                 competitor_brands=competitor_brands,
                 required_certs=required_certs,
             )
-            seq = draft_distributor_sequence(cand, config, locale=locale)
+            seq = draft_distributor_sequence(cand, config, locale=locale, product_names=product_names)
         items.append({"candidate": cand, "score": sc, "outreach": seq})
 
     items.sort(key=lambda x: x["score"]["total"], reverse=True)
@@ -897,6 +873,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--competitor-brand", action="append", default=[], help="경쟁/유사 브랜드명")
     ap.add_argument("--cert", action="append", default=[], help="우대 인증/인프라 (예: CE, FDA, SOC2, ISO13485)")
     ap.add_argument("--locale", default="auto", choices=("auto", "en", "ja", "de", "ko"))
+    ap.add_argument("--product-names", metavar="JSON",
+                    help='확인한 현지어 제품명 JSON 파일 (예: {"en":"customer support inbox", "ja":"問い合わせ管理ツール"})')
     ap.add_argument("--home")
     ap.add_argument("--vault")
     ap.add_argument("--json", action="store_true")
@@ -911,6 +889,14 @@ def main(argv: list[str] | None = None) -> int:
         cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
 
     try:
+        product_names = None
+        if args.product_names:
+            product_names = json.loads(Path(args.product_names).expanduser().read_text(encoding="utf-8-sig"))
+            if not isinstance(product_names, dict) or any(
+                k not in _OUTREACH_TEMPLATES or not isinstance(v, str) or not v.strip()
+                for k, v in product_names.items()
+            ):
+                raise ValueError("현지어 제품명 파일에 en, ja, de, ko 중 필요한 언어와 제품명을 적으세요.")
         res = run_distributor_pipeline(
             cfg,
             mode=args.mode,
@@ -920,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
             competitor_brands=args.competitor_brand,
             required_certs=args.cert,
             locale=args.locale,
+            product_names=product_names,
             home=paths.normalize_home(args.home),
             vault=args.vault,
         )
@@ -933,7 +920,10 @@ def main(argv: list[str] | None = None) -> int:
             for item in res["items"][:5]:
                 c, sc, seq = item["candidate"], item["score"], item["outreach"]
                 print(f"\n[{sc['tier']} {sc['total']}점] {c['company']} ({c['country']}) · lang={seq['locale']}")
-                print(f"  Subject: {seq['subject']}")
+                if seq["status"] == "needs_input":
+                    print(f"  초안 보류: {', '.join(seq['qa_touch_1']['issues'])}")
+                else:
+                    print(f"  Subject: {seq['subject']}")
                 print(f"  Notes: {'; '.join(sc['notes'])}")
         return 0
     except (ValueError, OSError, json.JSONDecodeError) as exc:

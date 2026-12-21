@@ -113,12 +113,13 @@ header h1{margin:0;font-size:15px}.bar,.acts,.flts{display:flex;gap:6px;flex-wra
 .pill.ok{border-color:#bbf7d0;background:#f0fdf4;color:var(--ok)}.pill.warn{border-color:#fde68a;background:#fffbeb;color:var(--warn)}.pill.bad{border-color:#fecaca;background:#fef2f2;color:var(--bad)}
 .btn{padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;font-size:12px;font-weight:600}
 .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.btn.ok{background:var(--ok);color:#fff;border-color:var(--ok)}.btn.warn{background:var(--warn);color:#fff;border-color:var(--warn)}.btn.bad{background:var(--bad);color:#fff;border-color:var(--bad)}
-.grid{display:grid;grid-template-columns:270px 1fr 360px;gap:10px;padding:10px;min-height:calc(100vh - 54px)}
-@media(max-width:1100px){.grid{grid-template-columns:1fr}}
-.panel{background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.grid{display:grid;grid-template-columns:270px minmax(0,1fr) 360px;gap:10px;padding:10px;min-height:calc(100vh - 54px)}
+@media(max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){header{position:static}.list{max-height:40vh}}
+.panel{min-width:0;overflow-wrap:anywhere;background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:8px}
 .flts button{padding:3px 7px;border-radius:6px;border:1px solid var(--line);background:#fff;font-size:11px;cursor:pointer}.flts button.active{background:var(--ink);color:#fff;border-color:var(--ink)}
 .list{display:flex;flex-direction:column;gap:5px;overflow-y:auto;max-height:calc(100vh - 170px)}
-.item{padding:8px 9px;border:1px solid var(--line);border-radius:7px;cursor:pointer;text-align:left;background:#fff}.item.active{border-color:var(--accent);background:var(--soft)}
+.item{min-width:0;max-width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px;cursor:pointer;text-align:left;background:#fff}.item.active{border-color:var(--accent);background:var(--soft)}
 .item-top{display:flex;justify-content:space-between;align-items:center;gap:6px}.item-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 label.lbl{font-size:12px;font-weight:700;color:var(--muted);display:flex;justify-content:space-between}
 input.f,textarea.f{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:7px;font-family:inherit;font-size:13.5px;line-height:1.55}

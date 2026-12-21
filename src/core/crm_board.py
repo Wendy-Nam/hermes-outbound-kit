@@ -132,13 +132,16 @@ def render_frontmatter(meta: dict[str, Any]) -> str:
 def _iter_live_lead_notes(vault: Path) -> list[Path]:
     """Iterate real LinkedIn CRM lead notes (excludes Queue.md and Templates/Examples)."""
     li_dir = vault / "LinkedIn"
-    if not li_dir.is_dir():
+    if not li_dir.is_dir() or li_dir.is_symlink():
         return []
     notes: list[Path] = []
     for path in sorted(li_dir.rglob("*.md")):
         if path.name in ("Queue.md", "README.md", "CRM Board.md", "CRM Dashboard.md"):
             continue
-        if "Templates" in path.parts or "Examples" in path.parts:
+        relative = path.relative_to(vault)
+        if any(part in {"Templates", "Examples"} for part in relative.parts):
+            continue
+        if not path.is_file() or any((vault / part).is_symlink() for part in (relative, *relative.parents)):
             continue
         notes.append(path)
     return notes
@@ -188,6 +191,12 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
         "---",
         "",
     ]
+    account_pipeline = vault / "GTM" / "Pipeline.md"
+    has_account_pipeline = account_pipeline.is_file() and not (
+        account_pipeline.is_symlink() or account_pipeline.parent.is_symlink()
+    )
+    if has_account_pipeline:
+        board_lines.extend(["회사별 영업 현황: [[GTM/Pipeline]]", ""])
     for stage in CRM_STAGES:
         board_lines.append(f"## {stage}")
         board_lines.append("")
@@ -212,8 +221,9 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
     sent_total = sum(c["contacts_count"] for c in all_leads)
     dash_md = (
         "# CRM Dashboard\n\n"
-        f"- **실사용 리드**: {len(all_leads)}명 ({stage_summary})\n"
-        f"- **초안 대기(미발송)**: {unsent}명 · **실제 발송 누적**: {sent_total}건\n"
+        f"- **LinkedIn 담당자**: {len(all_leads)}명 ({stage_summary})\n"
+        + ("- **회사별 영업 현황**: [[GTM/Pipeline]]\n" if has_account_pipeline else "")
+        + f"- **초안 대기(미발송)**: {unsent}명 · **실제 발송 누적**: {sent_total}건\n"
         "- **Kanban 보드**: [[CRM Board]] · **운영 원칙**: [[Knowledge/개인화 메시지와 연락 이력 기록 기준]]\n\n"
         "## 단계별 현황 (Dataview)\n"
         "```dataview\n"
@@ -229,6 +239,7 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
         "board": str(board_path),
         "dashboard": str(dash_path),
         "live_leads": len(all_leads),
+        "account_pipeline": str(account_pipeline) if has_account_pipeline else None,
         "stage_counts": {s: len(by_stage[s]) for s in CRM_STAGES},
     }
 
@@ -241,6 +252,7 @@ def update_lead_stage(
     mark_sent: bool = False,
     channel_note: str = "LinkedIn 메시지 발송",
     date_str: str = "",
+    expected_stage: str | None = None,
 ) -> dict[str, Any]:
     """Update lead frontmatter stage and sync CRM Board.md atomically.
 
@@ -248,13 +260,27 @@ def update_lead_stage(
     """
     if new_stage not in CRM_STAGES:
         raise ValueError(f"지원하는 단계는 {', '.join(CRM_STAGES)} 중 하나입니다: {new_stage}")
-    target = Path(note_path).expanduser().absolute()
-    if not target.is_file() or target.is_symlink():
+    vault = Path(vault_dir).expanduser().absolute()
+    note = Path(note_path).expanduser()
+    target = note if note.is_absolute() else vault / note
+    if not note.is_absolute() and not target.exists() and note.absolute().is_relative_to(vault):
+        target = note.absolute()  # Preserve previously supported working-directory-relative paths.
+    try:
+        relative = target.relative_to(vault)
+    except ValueError as exc:
+        raise ValueError("볼트 안의 리드 노트를 지정하세요.") from exc
+    if ".." in relative.parts or not target.resolve().is_relative_to(vault.resolve()):
+        raise ValueError("볼트 안의 리드 노트를 지정하세요.")
+    if not target.is_file() or any((vault / part).is_symlink() for part in (relative, *relative.parents)):
         raise ValueError(f"리드 노트를 찾을 수 없습니다: {target}")
     text = target.read_text(encoding="utf-8")
     meta, body, errs = parse_frontmatter(text)
     if errs:
         raise ValueError("기존 frontmatter 오류: " + "; ".join(errs))
+
+    current_stage = str(meta.get("단계") or meta.get("stage") or "소싱됨").strip()
+    if expected_stage is not None and current_stage != expected_stage:
+        return {"note": str(target), "stage": current_stage, "updated": False}
 
     meta["단계"] = new_stage
     today = date_str.strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -271,12 +297,18 @@ def update_lead_stage(
         else:
             body = body.rstrip() + "\n\n## 연락 이력\n\n" + history_line + "\n"
 
-    updated = render_frontmatter(meta) + "\n" + body.lstrip("\n")
+    if mark_sent or text.partition("\n")[0].strip() != "---":
+        updated = render_frontmatter(meta) + "\n" + body.lstrip("\n")
+    else:
+        # Preserve the original body and its spacing when changing stage alone.
+        boundary = re.compile(r"(?m)^[ \t]*---[ \t]*(?:\n|$)").search(text, text.index("\n") + 1)
+        updated = render_frontmatter(meta) + (text[boundary.end():] if boundary else "\n" + body)
     _atomic_write(target, updated)
     board_info = sync_crm_board(vault_dir)
     return {
         "note": str(target),
         "stage": new_stage,
+        "updated": True,
         "mark_sent": mark_sent,
         "contacts_count": meta.get("연락횟수", 0),
         "board": board_info,
@@ -635,7 +667,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_stage = sub.add_parser("stage", help="특정 리드의 단계 변경 (+ 선택적으로 실제 발송 이력 기록) 및 보드 동시 갱신")
     p_stage.add_argument("--vault", required=True)
-    p_stage.add_argument("--note", required=True)
+    p_stage.add_argument("--note", required=True, help="볼트 기준 상대경로 또는 볼트 안 노트의 절대경로")
     p_stage.add_argument("--to", required=True, choices=CRM_STAGES)
     p_stage.add_argument("--mark-sent", action="store_true", help="실제 발송을 완료한 경우에만 연락횟수/연락일 기록")
     p_stage.add_argument("--note-text", default="LinkedIn 메시지 발송")
@@ -652,7 +684,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "sync":
         out = sync_crm_board(args.vault)
     elif args.action == "stage":
-        out = update_lead_stage(args.note, args.to, vault_dir=args.vault, mark_sent=args.mark_sent, channel_note=args.note_text)
+        try:
+            out = update_lead_stage(
+                args.note, args.to, vault_dir=args.vault, mark_sent=args.mark_sent, channel_note=args.note_text,
+            )
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"오류: {exc}\n")
     elif args.action == "knowledge":
         cfg = json.loads(Path(args.config).read_text(encoding="utf-8-sig")) if args.config else {}
         out = ensure_knowledge_docs(args.vault, cfg, force=args.force)

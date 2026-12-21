@@ -298,7 +298,7 @@ def build_multitouch_sequence(
     s_role = (profile.get("sender_role") or "").strip()
     s_contact = (profile.get("sender_contact") or "").strip()
     sign = " · ".join(x for x in (f"{s_name} {s_role}".strip(), s_comp, s_contact) if x)
-    wpat = (writing_style or {}).get("patterns") or {}
+    wpat = (writing_style or profile.get("writing_style") or {}).get("patterns") or {}
     closing = wpat.get("preferred_closing") if lang == "ko" and wpat.get("preferred_closing") else (
         "감사합니다." if lang == "ko" else "Best,"
     )
@@ -306,7 +306,7 @@ def build_multitouch_sequence(
     if lang == "en":
         base_subject = f"{company} / {title[:28]}".lower()
         val_en = val or f"we build {product}"
-        proof_en = proof or "Happy to send a 1-page note with relevant examples."
+        proof_en = proof or "I would be glad to answer questions about how it works."
         raw_touches = [
             {
                 "touch": 1, "day_offset": spacing_days[0], "angle": "observation_check",
@@ -315,7 +315,7 @@ def build_multitouch_sequence(
                     f"Hi {company} team,\n\n"
                     f"Saw your {title} notice and wanted to send a quick note.\n"
                     f"{val_en}.\n\n"
-                    f"If this isn't on your radar right now, totally fine to skip — otherwise happy to send a short 1-pager.\n\n"
+                    f"How do you handle this work today?\n\n"
                     f"{closing}\n{sign}"
                 ),
             },
@@ -334,8 +334,8 @@ def build_multitouch_sequence(
                 "subject": f"Re: {base_subject}",
                 "body": (
                     f"Hi {company} team,\n\n"
-                    f"Put together a short checklist based on similar teams evaluating {product[:45]}.\n"
-                    f"No call needed — reply 'send' if useful.\n\n"
+                    f"Is there a specific workflow you would like to discuss?\n"
+                    f"A short reply is enough.\n\n"
                     f"{closing}\n{sign}"
                 ),
             },
@@ -356,11 +356,11 @@ def build_multitouch_sequence(
         val_ko = val if val else f"{product}로 관련 실무를 돕고 있습니다"
         if not val_ko.endswith((".", "다", "요", "?")):
             val_ko += "."
-        proof_ko = proof if proof else "참고용 1장 요약 메모만 먼저 보내드릴 수 있습니다"
+        proof_ko = proof or "지금 쓰시는 방식과 맞는지 확인하고 싶습니다."
         if not proof_ko.endswith((".", "다", "요", "?")):
             proof_ko += "."
         cta_ko = (profile.get("sender_cta") or wpat.get("preferred_cta") or
-                  "지금 보시는 과제가 아니면 편하게 패스하셔도 되고, 필요하시면 짧은 자료 1장 보내드릴까요?").strip()
+                  "현재 이 업무를 어떻게 처리하고 계신가요?").strip()
         raw_touches = [
             {
                 "touch": 1, "day_offset": spacing_days[0], "angle": "사실 기반 짧은 확인",
@@ -368,11 +368,11 @@ def build_multitouch_sequence(
                 "body": (
                     f"{company} 담당자님, 안녕하세요. {s_comp} {s_name}입니다.\n\n"
                     f"「{title}」 보고 짧게 연락드립니다.\n"
-                    f"{product} 관련해서 {val_ko}\n\n"
+                    f"{val_ko}\n\n"
                     f"{cta_ko}\n\n"
-                    f"{closing}\n{sign}\n\n"
-                    f"---\n[발송 전 내 말로 바꿀 1줄 메모]\n- 본문 중 1줄만 상대 팀에서 실제로 본 사실로 바꿔서 보내세요."
+                    f"{closing}\n{sign}"
                 ),
+                "review_note": "발송 전에 본문이 상대 팀의 원문과 맞는지 확인하세요.",
             },
             {
                 "touch": 2, "day_offset": spacing_days[1], "angle": "구체적 자료·담당자 확인",
@@ -389,8 +389,8 @@ def build_multitouch_sequence(
                 "subject": f"Re: {base_subject}",
                 "body": (
                     f"{company} 담당자님, 안녕하세요.\n\n"
-                    f"미팅 요청 없이, 비슷한 팀들이 검토할 때 체크하는 항목만 1장으로 정리해 둔 게 있습니다.\n"
-                    f"필요하시면 '자료'라고만 짧게 답장 주시면 바로 보내드리겠습니다.\n\n"
+                    f"{product}에 관해 한 가지만 여쭤봅니다.\n"
+                    f"지금 쓰시는 방식에서 바꾸고 싶은 부분이 있으신가요?\n\n"
                     f"{closing}\n{sign}"
                 ),
             },
@@ -399,7 +399,7 @@ def build_multitouch_sequence(
                 "subject": f"Re: {base_subject}",
                 "body": (
                     f"{company} 담당자님, 안녕하세요.\n\n"
-                    f"지금은 우선순위가 아니신 것 같아 여기까지 정리하겠습니다.\n"
+                    f"이번 건은 여기까지 연락드리겠습니다.\n"
                     f"나중에 필요하실 때 편하게 회신 주세요.\n\n"
                     f"{closing}\n{sign}"
                 ),
@@ -542,22 +542,38 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res["passed"] else 1
 
-    cfg: dict[str, Any] = {}
-    if args.config and Path(args.config).expanduser().is_file():
-        cfg = json.loads(Path(args.config).expanduser().read_text(encoding="utf-8-sig"))
+    from draft_inputs import draft_denied, draft_home, draft_profile
+    from search_profile import PROFILE_NAME, _read_profile
+    from sources_ats import _norm_company_key
+
+    try:
+        config_path = Path(args.config).expanduser() if args.config else Path("setup.json")
+        config = _read_profile(config_path, required=bool(args.config))
+        root = draft_home(config or {}, args.home, config_path)
+        source = config if config is not None else _read_profile(root / PROFILE_NAME) or {}
+        denied = draft_denied(source, root)
+        cfg = draft_profile(source, root, explicit=config is not None)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        ap.error(f"제품 설정을 확인하세요. {exc}")
+    if _norm_company_key(args.company) in denied:
+        ap.error("연락 금지 목록에 있는 회사입니다.")
+    if not all(str(cfg.get(key) or "").strip() for key in ("sender_name", "sender_company", "product")):
+        ap.error("제품, 발신 회사와 발신자 이름을 설정한 뒤 --config setup.json을 지정하세요.")
     seq = build_multitouch_sequence(
         {"company": args.company, "title": args.title},
         cfg,
         touches=args.touches,
         language=args.language,
         use_jev=args.use_jev,
-        home=args.home,
+        home=root,
     )
     if args.json:
         print(json.dumps(seq, ensure_ascii=False, indent=2))
     else:
         for item in seq:
             print(f"=== Touch {item['touch']} (Day +{item['day_offset']} · {item['angle']} · QA {item['qa']['score']}점) ===")
+            if item.get("review_note"):
+                print(f"[발송 전 확인] {item['review_note']}")
             print(f"제목: {item['subject']}\n")
             print(item["body"])
             if item["qa"]["issues"] or item["qa"]["warnings"]:

@@ -98,6 +98,7 @@ class ExtractedSource:
     subpages: list[str] = field(default_factory=list)
     raw_sha256: str = ""
     error: str = ""
+    warning: str = ""
 
 
 class _PageParser(HTMLParser):
@@ -433,18 +434,24 @@ def read_brochure(
                                    title=(headings[0] if headings else target.stem)[:200],
                                    headings=headings, text=text, raw_sha256=digest)
         if suffix in web_extract.IMAGE_EXTENSIONS:
-            ocr = web_extract.extract_image_text(target, home=home, opener=opener)
+            ocr = web_extract.extract_image_text(target, home=home, opener=opener, document=True)
             if ocr.get("status") == "ok" and ocr.get("text"):
                 lines = [ln.strip() for ln in str(ocr["text"]).splitlines() if ln.strip()]
+                readable = [line for line in lines if len(re.findall(r"[가-힣a-zA-Z0-9]", line)) >= 3]
+                if not readable:
+                    return ExtractedSource(kind=kind, label=target.name, origin=str(target),
+                                           status="ocr_unreadable", raw_sha256=digest,
+                                           error="이미지에서 제품명을 읽지 못했습니다. 텍스트나 PDF를 입력하세요.")
                 return ExtractedSource(
                     kind=kind,
                     label=target.name,
                     origin=str(target),
                     status="ok",
-                    title=(lines[0] if lines else target.stem)[:200],
-                    headings=lines[:10],
-                    text=str(ocr["text"])[:50000],
+                    title=readable[0][:200],
+                    headings=readable[:10],
+                    text="\n".join(readable)[:50000],
                     raw_sha256=digest,
+                    warning="이미지에서 읽은 제품명과 수치는 원본과 비교해 확인하세요. 잘못 읽힌 글자나 띄어쓰기가 있을 수 있습니다.",
                 )
             return ExtractedSource(
                 kind=kind,
@@ -475,6 +482,8 @@ def _split_sentences(text: str) -> list[str]:
 
 
 def _extract_company_name(doc: ExtractedSource) -> str:
+    if doc.warning and Path(doc.origin).suffix.lower() in web_extract.IMAGE_EXTENSIONS:
+        return ""
     title = doc.title.strip()
     if title:
         # Take concise brand segment before |, -, :, ·
@@ -596,14 +605,19 @@ def analyze_materials(
     if not product_candidate:
         for s in ok_own:
             if s.headings:
-                product_candidate = f"{company_name} — {s.headings[0]}"[:200]
+                product_candidate = s.headings[0]
+                if company_name and company_name != product_candidate:
+                    product_candidate = f"{company_name} — {product_candidate}"
+                product_candidate = product_candidate[:200]
                 break
     product = product_candidate or preset.get("product_example", "")
 
     value_sentences = _pick_sentences(ok_own, VALUE_CUES, limit=3)
     proof_sentences = _pick_sentences(ok_own, PROOF_CUES, limit=3)
     value_prop = value_sentences[0][:220] if value_sentences else preset.get("value_proposition", "")
-    proof_points = proof_sentences[0][:220] if proof_sentences else preset.get("proof_points", "")
+    proof_points = proof_sentences[0][:220] if proof_sentences else ""
+    if not proof_points and not all(source.warning for source in ok_own):
+        proof_points = preset.get("proof_points", "")
 
     # Build ICP customer description
     ind_str = "·".join(extracted["industries"][:3]) if extracted["industries"] else ""
@@ -703,7 +717,7 @@ def analyze_materials(
             {
                 "kind": s.kind, "label": s.label, "origin": s.origin,
                 "status": s.status, "title": s.title, "subpages": s.subpages,
-                "raw_sha256": s.raw_sha256, "error": s.error,
+                "raw_sha256": s.raw_sha256, "error": s.error, "warning": s.warning,
             }
             for s in (*own_sources, *competitor_sources)
         ],
@@ -802,6 +816,8 @@ def render_insights_markdown(analysis: dict[str, Any], llm_notes: str = "") -> s
     for s in analysis["sources"]:
         sha = s["raw_sha256"][:12] if s.get("raw_sha256") else "n/a"
         lines.append(f"- [{s['kind']}] `{s['origin']}` — status `{s['status']}` · sha256 `{sha}`")
+        if s.get("warning"):
+            lines.append(f"  - {s['warning']}")
     lines.append("")
     return "\n".join(lines)
 
@@ -827,7 +843,7 @@ def bootstrap_profile(
             own_sources.append(fetch_website(url.strip(), "company_site", max_subpages=max_subpages, opener=opener))
     for path in (brochures or []):
         if path.strip():
-            own_sources.append(read_brochure(path.strip(), kind="brochure"))
+            own_sources.append(read_brochure(path.strip(), kind="brochure", home=home, opener=opener))
     if inline_text.strip():
         own_sources.append(ExtractedSource(
             kind="inline_text",
@@ -844,7 +860,7 @@ def bootstrap_profile(
             comp_sources.append(fetch_website(url.strip(), "competitor_site", max_subpages=min(1, max_subpages), opener=opener))
     for path in (competitor_brochures or []):
         if path.strip():
-            comp_sources.append(read_brochure(path.strip(), kind="competitor_brochure"))
+            comp_sources.append(read_brochure(path.strip(), kind="competitor_brochure", home=home, opener=opener))
 
     analysis = analyze_materials(own_sources, comp_sources, home=home)
 

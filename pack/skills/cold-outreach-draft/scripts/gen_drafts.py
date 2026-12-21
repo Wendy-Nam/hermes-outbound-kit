@@ -233,6 +233,9 @@ def generate_drafts(
         }
         if qa_detail is not None:
             item["qa"] = qa_detail
+            item["dm_qa"] = cg.lint_copy(dm, language="ko", channel="linkedin", preserve_user_voice=True)
+            if not item["dm_qa"]["passed"]:
+                item["flags"] = " | ".join(filter(None, [item["flags"], "DM 문구 확인 필요"]))
         out.append(item)
     return out
 
@@ -240,7 +243,7 @@ def generate_drafts(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="범용 콜드메일·DM 초안 생성기 (근거 교차검증 지원)")
     ap.add_argument("--profile", required=True)
-    ap.add_argument("--leads", required=True)
+    ap.add_argument("--leads", required=True, help="후보 CSV 또는 radar 검토 완료 JSON")
     ap.add_argument("--out", required=True)
     ap.add_argument("--date", default=datetime.date.today().strftime("%y%m%d"))
     ap.add_argument("--copy-guard", action="store_true")
@@ -249,10 +252,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--html", help="근거 교차검증 HTML 패널 출력 경로")
     args = ap.parse_args(argv)
 
-    with open(args.profile, encoding="utf-8-sig") as pf:
-        profile = json.load(pf)
-    with open(args.leads, encoding="utf-8-sig") as lf:
-        rows = list(csv.DictReader(lf))
+    try:
+        with open(args.profile, encoding="utf-8-sig") as pf:
+            profile = json.load(pf)
+        if not isinstance(profile, dict):
+            raise ValueError("제품 설정 또는 작성 양식 JSON을 확인하세요.")
+        rows = None
+        if Path(args.leads).suffix.lower() != ".json":
+            with open(args.leads, encoding="utf-8-sig", newline="") as lf:
+                rows = list(csv.DictReader(lf))
+        if (_REPO_ROOT / "src/pipelines/draft_inputs.py").is_file():
+            import draft_inputs
+            args.home = draft_inputs.draft_home(profile, args.home, args.profile)
+            profile, rows = draft_inputs.prepare(profile, args.leads, rows, args.home)
+        elif rows is None or not profile.get("angles"):
+            raise ValueError("setup.json 또는 조사 보고서를 사용하려면 키트의 outbound.py draft generate를 실행하세요.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        ap.error(f"초안 입력을 확인하세요. {exc}")
 
     out = generate_drafts(profile, rows, date_str=args.date, use_copy_guard=args.copy_guard, use_jev=args.use_jev, home=args.home)
     out_prefix = Path(args.out).expanduser().absolute()

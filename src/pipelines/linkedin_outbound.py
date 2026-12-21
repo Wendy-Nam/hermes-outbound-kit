@@ -98,9 +98,11 @@ def build_linkedin_icp(
     cfg = config or {}
     sp = cfg.get("scoring_profile") if isinstance(cfg.get("scoring_profile"), dict) else {}
 
-    role_list = roles or profile_presets.split_terms(cfg.get("job_keywords")) or ["Head of Data", "VP Engineering", "CTO"]
-    ind_list = industries or (sp.get("industry_tiers") or {}).get("high") or profile_presets.split_terms(cfg.get("keywords")) or ["SaaS", "AI"]
-    loc_list = locations or profile_presets.split_terms(cfg.get("region")) or ["South Korea", "Seoul"]
+    role_list = (roles or profile_presets.split_terms(cfg.get("buyer_persona"))
+                 or profile_presets.split_terms(cfg.get("job_keywords"))
+                 or profile_presets.split_terms(cfg.get("end_user_persona")) or ["구매 담당자", "구매팀장"])
+    ind_list = industries or (sp.get("industry_tiers") or {}).get("high") or profile_presets.split_terms(cfg.get("keywords")) or [t for t in profile_presets.split_terms(cfg.get("customer")) if len(t.split()) <= 2]
+    loc_list = locations or profile_presets.split_terms(cfg.get("region"))
     kw_list = keywords or profile_presets.split_terms(cfg.get("keywords"))[:8]
     excl_list = exclude_titles or profile_presets.split_terms(cfg.get("exclude_keywords")) or ["Intern", "인턴", "Student", "Freelance"]
     comp_list = [c.strip() for c in (companies or []) if c and c.strip()]
@@ -451,33 +453,33 @@ def build_linkedin_plan(
         ]
 
     if lang == "en":
-        obs = f"Saw your post on {post[:45]}." if post else f"Saw your work leading {title[:35] or 'the team'} at {company}."
+        obs = f"Saw your post on {post[:45]}." if post else f"I came across your profile at {company}."
         connect_note = f"Hi {name}, {obs} I'm {s_name} at {s_comp} ({product[:55]}). Would be glad to connect here."
         if len(connect_note) > 295:
             connect_note = connect_note[:292].rstrip() + "..."
         dm_1 = (
             f"Thanks for connecting, {name}.\n\n"
             f"{obs}\n"
-            f"We build {product} — {val or 'helping similar teams cut manual overhead'}.\n\n"
-            f"No pitch if timing isn't right; happy to send a 1-page note if helpful."
+            f"{val or 'Our product is ' + product + '.'}\n\n"
+            "How does your team handle this today?"
         )
         dm_2 = (
             f"Hi {name}, quick follow-up — if someone else at {company} handles this, happy to reach out to them instead. "
             f"Otherwise no worries at all."
         )
     else:
-        obs = f"최근 올리신 「{post[:35]}」 글 잘 보았습니다." if post else f"{company}에서 {title[:24] or '관련 업무'} 맡고 계신 프로필 보고 인사드립니다."
-        connect_note = f"{name}님 안녕하세요, {s_comp} {s_name}입니다. {obs} 같은 분야라 1촌 인사드리고 싶습니다."
+        obs = f"최근 올리신 「{post[:35]}」 글 잘 보았습니다." if post else f"{company} {title[:24]} 프로필을 보고 인사드립니다."
+        connect_note = f"{name}님 안녕하세요, {s_comp} {s_name}입니다. {obs} 1촌으로 연결하고 싶습니다."
         if len(connect_note) > 295:
             connect_note = connect_note[:292].rstrip() + "..."
-        val_ko = val if val else f"{product}로 관련 실무를 돕고 있습니다"
+        val_ko = val or f"소개드릴 제품은 {product}입니다."
+        question = (profile.get("sender_cta") or "").strip() or "지금은 이 업무를 어떻게 처리하시나요?"
         if not val_ko.endswith((".", "다", "요", "?")):
             val_ko += "."
         dm_1 = (
             f"{name}님, 1촌 수락 감사합니다. {s_comp} {s_name}입니다.\n\n"
             f"{obs}\n"
-            f"저희는 {product}를 만들고 있고, {val_ko}\n\n"
-            f"지금 보시는 시기가 아니면 편하게 넘어가셔도 되고, 참고만 필요하시면 짧은 자료 1장 보내드릴까요?"
+            f"{val_ko}\n\n{question}"
         )
         dm_2 = (
             f"{name}님, 바쁘실 텐데 한 줄만 확인드립니다.\n"

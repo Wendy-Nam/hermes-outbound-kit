@@ -216,7 +216,7 @@ class TestSourcesCrawlers(unittest.TestCase):
         }).encode("utf-8")
         opener = _FakeOpener({
             "wanted.co.kr": wanted_json,
-            "api.jumpit.co.kr": jumpit_json,
+            "jumpit-api.saramin.co.kr": jumpit_json,
             "saramin.co.kr": urllib.error.HTTPError("https://www.saramin.co.kr/", 403, "Forbidden", {}, None),
         })
         res = sources.collect_jobs_multi(

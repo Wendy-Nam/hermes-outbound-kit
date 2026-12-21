@@ -70,7 +70,6 @@ from sources_kr_jobs import (  # noqa: F401
     _SaraminCardParser,
     _extract_jobkorea_next_data,
     _lookup,
-    _parse_saramin_date,
     collect_jobkorea,
     collect_jumpit,
     collect_saramin,
@@ -170,8 +169,7 @@ def parser() -> argparse.ArgumentParser:
         b.add_argument("query")
         b.add_argument("--limit", type=int, default=20)
         b.add_argument("--pages", type=int, default=1)
-        if board_name in ("wanted", "jumpit"):
-            b.add_argument("--details", action="store_true", help="fetch job detail JD & skill tags")
+        b.add_argument("--details", action="store_true", help="read details available from the public job listing")
         b.add_argument("--fixture")
         b.add_argument("--as-of")
         b.add_argument("--config")
@@ -182,6 +180,8 @@ def parser() -> argparse.ArgumentParser:
     multi.add_argument("--pages", type=int, default=2)
     multi.add_argument("--limit", type=int, default=40)
     multi.add_argument("--details", action="store_true")
+    multi.add_argument("--require", action="append", default=[], metavar="TERM[,TERM]",
+                       help="require one synonym from each group in the posting title or description; repeat for additional groups")
     multi.add_argument("--strict", action="store_true", help="fail entire run if any single board fails")
     multi.add_argument("--as-of")
     multi.add_argument("--config")
@@ -279,18 +279,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "wanted":
             result = collect_wanted(query, args.limit, args.fixture, retrieved_at, pages=args.pages, fetch_details=args.details)
         elif args.command == "saramin":
-            result = collect_saramin(query, args.limit, args.fixture, retrieved_at, pages=args.pages)
+            result = collect_saramin(query, args.limit, args.fixture, retrieved_at, pages=args.pages, fetch_details=args.details)
         elif args.command == "jobkorea":
-            result = collect_jobkorea(query, args.limit, args.fixture, retrieved_at, pages=args.pages)
+            result = collect_jobkorea(query, args.limit, args.fixture, retrieved_at, pages=args.pages, fetch_details=args.details)
         else:
             result = collect_jumpit(query, args.limit, args.fixture, retrieved_at, pages=args.pages, fetch_details=args.details)
     elif args.command == "jobs-multi":
         providers = [p.strip().lower() for p in args.providers.split(",") if p.strip()]
         queries = [q.strip() for q in args.query.split(",") if q.strip()]
+        required_terms = [split_filter_terms(group) for group in args.require]
+        if any(not group for group in required_terms):
+            ap.error("--require needs at least one term in every group")
         result = collect_jobs_multi(
             providers, queries, retrieved_at,
             pages=args.pages, limit=args.limit,
-            fetch_details=args.details, partial_ok=not args.strict,
+            fetch_details=args.details, partial_ok=not args.strict, required_terms=required_terms,
         )
     elif args.command == "tenders":
         result = collect_tenders_g2b(

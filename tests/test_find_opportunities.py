@@ -3,6 +3,7 @@
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -41,9 +42,14 @@ def report(product=PRODUCT, *, rows=None, warnings=None):
 
 class FindOpportunitiesTest(unittest.TestCase):
     def setUp(self):
-        folder = self.enterContext(TemporaryDirectory())
+        folder = str(Path(self.enterContext(TemporaryDirectory())).resolve())
         self.root = Path(folder).resolve() / "영업 키트"
         self.root.mkdir()
+        # Never inherit the developer's installed product or suppression list.
+        self.enterContext(patch.dict(os.environ, {
+            "HOME": folder, "USERPROFILE": folder, "LOCALAPPDATA": folder,
+            "HERMES_HOME": str(Path(folder) / ".hermes-outbound"),
+        }))
         self.enterContext(patch.object(find, "ROOT", self.root))
         self.runtime = self.enterContext(
             patch.object(find.radar_strategy, "local_runtime", return_value=nullcontext(RUNTIME))

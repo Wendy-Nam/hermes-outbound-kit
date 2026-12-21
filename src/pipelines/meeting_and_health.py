@@ -107,8 +107,9 @@ def generate_meeting_prep(
     val = (cfg.get("value_proposition") or "").strip()
     att_list = [a.strip() for a in (attendees or []) if a and a.strip()]
 
+    opening = (cfg.get("sender_cta") or "").strip()
     questions = [
-        f"현재 {company} 팀에서 이 영역 업무는 어떤 도구/프로세스로 처리하고 계신가요?",
+        opening if opening.endswith("?") else f"현재 {company} 팀에서는 이 업무를 어떻게 처리하고 계신가요?",
         "이번 분기 기준으로 가장 먼저 줄이고 싶은 병목이나 수작업 구간이 어디인가요?",
         "만약 검토하신다면 내부 의사결정 기준(보안·연동·비용·일정)에서 제일 중요하게 보시는 건 무엇인가요?",
     ]
@@ -128,7 +129,7 @@ def generate_meeting_prep(
         "",
         f"- **미팅 목표**: {goal}",
         f"- **참석자**: {', '.join(att_list) if att_list else '미입력 (미팅 전 확인 필요)'}",
-        f"- **우리 제안 요약**: {product}" + (f" — {val}" if val else ""),
+        f"- **우리 제안 요약**: {val or product}",
         "",
         "## 1. 회사 공개 정보 요약",
     ]
@@ -177,8 +178,19 @@ def generate_meeting_prep(
 # 2. Post-Meeting Recap & Follow-Up Generator
 # ---------------------------------------------------------------------------
 
-NEXT_STEP_RX = re.compile(r"(next\s*step|다음\s*단계|액션|todo|보내드리|공유드리|일정|검토\s*후|poc|견적|자료|회신)", re.I)
-PAIN_RX = re.compile(r"(어려움|병목|수작업|시간이?\s*많이|불편|이슈|문제|고민|비용|정합성|연동|bottleneck|manual|pain|challenge)", re.I)
+NEXT_STEP_RX = re.compile(r"(next\s*step|다음\s*단계|액션|todo|보내드리|공유드리|일정|검토\s*후|poc|견적|자료|회신|공유|전달|발송|보내|알려주|하기로|요일까지|\d+일까지)", re.I)
+DEFERRED_RX = re.compile(
+    r"미정|미확정|보류|취소|철회|거절|불필요|불가|하지\s*않|지\s*않기로|안\s*하기로|"
+    r"없(?:음|습니|기로)|하지\s*말|정해지지|논의\s*중|검토\s*중|\?$|pending|cancelled|on hold", re.I)
+PAIN_RX = re.compile(r"(어려움|어렵|어려워|병목|수작업|시간이?\s*많이|불편|이슈|문제|고민|비용|정합성|연동|bottleneck|manual|pain|challenge)", re.I)
+
+
+def _recap_action(text: str) -> str:
+    """Keep the original notes on the checklist and adapt informal wording in the email."""
+    text = re.sub(r"(^|\s)내가\s+", r"\1제가 ", text)
+    text = re.sub(r"(^|\s)상대가\s+", r"\1담당자님이 ", text)
+    text = re.sub(r"보내고[.]?$", "보내기로 했습니다.", text)
+    return re.sub(r"기로 했어[.]?$", "기로 했습니다.", text)
 
 
 def generate_post_meeting(
@@ -192,14 +204,17 @@ def generate_post_meeting(
     """Parse raw meeting notes into structured next steps and a plain 4-line follow-up email draft."""
     cfg = config or {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    raw_lines = [l.strip(" -*•\t") for l in (notes_text or "").splitlines() if l.strip(" -*•\t")]
+    raw_lines = [part.strip(" -*•\t") for part in re.split(
+        r"[\r\n]+|(?<=[.!?])\s+|(?<=고)\s+(?=(?:(?:다음|이번)\s*주\s*)?[월화수목금토일]요일까지)",
+        notes_text or "",
+    ) if part.strip(" -*•\t")]
     if not raw_lines:
         raise ValueError("미팅 메모 내용이 비어 있습니다.")
 
-    next_steps = [l for l in raw_lines if NEXT_STEP_RX.search(l)][:5]
-    pains = [l for l in raw_lines if PAIN_RX.search(l) and l not in next_steps][:5]
-    if not next_steps:
-        next_steps = raw_lines[-2:]
+    actions = [line for line in raw_lines if NEXT_STEP_RX.search(line)]
+    deferred = [line for line in actions if DEFERRED_RX.search(line)]
+    next_steps = [line for line in actions if line not in deferred]
+    pains = [l for l in raw_lines if PAIN_RX.search(l) and l not in actions][:5]
 
     s_name = (cfg.get("sender_name") or "[이름]").strip()
     s_comp = (cfg.get("sender_company") or "[회사]").strip()
@@ -207,12 +222,11 @@ def generate_post_meeting(
     sign = " · ".join(x for x in (s_name, s_comp, s_contact) if x)
 
     subject = f"{company} 오늘 미팅 정리 및 다음 단계"
-    bullet_steps = "\n".join(f"- {s}" for s in next_steps[:3])
-    pain_line = f"말씀 주신 핵심 포인트({pains[0][:80]}) 기준으로 정리했습니다.\n" if pains else ""
+    bullet_steps = "\n".join(f"- {_recap_action(s)}" for s in next_steps) or "추가로 합의한 일이 있다면 알려 주세요."
     recap_email = (
         f"{company} {attendee}님, 안녕하세요. {s_comp} {s_name}입니다.\n\n"
-        f"오늘 시간 내주셔서 감사합니다. {pain_line}"
-        f"얘기 나눈 다음 단계만 짧게 정리드립니다:\n"
+        f"오늘 시간 내주셔서 감사합니다.\n\n"
+        f"다음에 할 일을 정리했습니다.\n"
         f"{bullet_steps}\n\n"
         f"빠지거나 다르게 이해한 부분이 있으면 편하게 회신 주세요.\n\n"
         f"감사합니다.\n{sign}"
@@ -224,8 +238,9 @@ def generate_post_meeting(
         f"# 미팅 후 정리 & 팔로업 초안 — {company} ({today})\n\n"
         f"## 확인된 Pain / 요구사항\n"
         + ("\n".join(f"- {p}" for p in pains) if pains else "- (메모에서 별도 Pain 키워드 미감지)")
-        + "\n\n## 합의된 Next Steps\n"
+        + "\n\n## 다음 할 일 (원문 확인)\n"
         + "\n".join(f"- [ ] {s}" for s in next_steps)
+        + ("\n\n## 보류 또는 확인 필요\n" + "\n".join(f"- {s}" for s in deferred) if deferred else "")
         + f"\n\n## 리캡 메일 초안 (QA {qa['score']}점 · 검토 후 직접 발송)\n"
         f"**제목**: `{subject}`\n\n"
         f"```text\n{recap_email}\n```\n"
@@ -245,6 +260,7 @@ def generate_post_meeting(
         "date": today,
         "pains": pains,
         "next_steps": next_steps,
+        "deferred": deferred,
         "subject": subject,
         "recap_email": recap_email,
         "qa": qa,
@@ -315,6 +331,7 @@ def check_domain_health(
     selectors = list(dkim_selectors or COMMON_DKIM_SELECTORS)
 
     mx_records = query(clean_domain, "MX")
+    accepts_mail = bool(mx_records) and not any(re.fullmatch(r"\s*0\s+\.\s*", r) for r in mx_records)
     txt_records = query(clean_domain, "TXT")
     dmarc_records = query(f"_dmarc.{clean_domain}", "TXT")
 
@@ -324,7 +341,7 @@ def check_domain_health(
     dkim_found: dict[str, str] = {}
     for sel in selectors:
         recs = query(f"{sel}._domainkey.{clean_domain}", "TXT")
-        hits = [r for r in recs if "v=dkim1" in r.lower() or "p=" in r.lower()]
+        hits = [r for r in recs if re.search(r"(?:^|;)\s*p\s*=\s*[a-z0-9+/]", r, re.I)]
         if hits:
             dkim_found[sel] = hits[0][:120]
 
@@ -333,13 +350,18 @@ def check_domain_health(
     recommendations: list[str] = []
 
     # MX (20 pts)
-    if mx_records:
+    if accepts_mail:
         score += 20
+    elif mx_records:
+        issues.append("수신하지 않는 도메인입니다(MX 0 .).")
     else:
         issues.append("MX 레코드가 없어 회신 수신 및 발신 평판에 문제가 생깁니다.")
 
     # SPF (30 pts)
-    if len(spf_records) == 1:
+    can_send = len(spf_records) == 1 and not re.fullmatch(r"v=spf1\s+-all", spf_records[0].strip(), re.I)
+    if len(spf_records) == 1 and not can_send:
+        issues.append("SPF가 모든 발신을 금지합니다.")
+    elif can_send:
         spf = spf_records[0]
         if "-all" in spf or "~all" in spf:
             score += 30
@@ -391,8 +413,8 @@ def check_domain_health(
         "status": status,
         "score": score,
         "checks": {
-            "mx": {"ok": bool(mx_records), "records": mx_records[:5]},
-            "spf": {"ok": len(spf_records) == 1, "records": spf_records},
+            "mx": {"ok": accepts_mail, "records": mx_records[:5]},
+            "spf": {"ok": can_send, "records": spf_records},
             "dmarc": {"ok": bool(dmarc_valid), "records": dmarc_valid},
             "dkim": {"ok": bool(dkim_found), "selectors_found": dkim_found},
         },

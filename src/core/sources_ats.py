@@ -387,6 +387,20 @@ def combine_job_search(
     return SourceResult("ok" if records else "empty", label, records, errors, metadata)
 
 
+def _matches_job_terms(record: dict[str, Any], groups: list[list[str]]) -> bool:
+    fields = [clean_text(record.get(field)).casefold() for field in ("title", "description")]
+    compact_fields = [re.sub(r"\s+", "", field) for field in fields]
+
+    def matches(term: str) -> bool:
+        if re.fullmatch(r"[a-z0-9]+", term):
+            pattern = r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])"
+            return any(re.search(pattern, field) for field in fields)
+        compact_term = re.sub(r"\s+", "", term)
+        return any(compact_term in field for field in compact_fields)
+
+    return all(any(matches(term) for term in alternatives) for alternatives in groups)
+
+
 def collect_jobs_multi(
     providers: list[str],
     queries: list[str],
@@ -400,6 +414,7 @@ def collect_jobs_multi(
     ats_targets: list[dict[str, str]] | None = None,
     delay: float = 0.5,
     opener=None,
+    required_terms: list[list[str]] | None = None,
 ) -> SourceResult:
     """Collect job postings across multiple Korean/global boards and multiple keywords."""
     clean_queries = [q.strip() for q in queries if isinstance(q, str) and q.strip()][:5]
@@ -448,12 +463,12 @@ def collect_jobs_multi(
                 elif provider == "saramin":
                     results.append(collect_saramin(
                         q, per_query_limit, None, retrieved_at,
-                        pages=pages, delay=delay, opener=opener,
+                        pages=pages, fetch_details=fetch_details, delay=delay, opener=opener,
                     ))
                 elif provider == "jobkorea":
                     results.append(collect_jobkorea(
                         q, per_query_limit, None, retrieved_at,
-                        pages=pages, delay=delay, opener=opener,
+                        pages=pages, fetch_details=fetch_details, delay=delay, opener=opener,
                     ))
                 elif provider == "jumpit":
                     results.append(collect_jumpit(
@@ -464,7 +479,18 @@ def collect_jobs_multi(
     if not results:
         return SourceResult("failed", "jobs-multi", errors=["선택된 채용 소스가 없습니다."])
     label = "+".join(dict.fromkeys(providers)) + "-public-search"
+    excluded = 0
+    if required_terms:
+        for result in results:
+            if result.status != "ok":
+                continue
+            kept = [record for record in result.records if _matches_job_terms(record, required_terms)]
+            excluded += len(result.records) - len(kept)
+            result.records = kept
+            result.status = "ok" if kept else "empty"
     combined = combine_job_search(results, partial_ok=partial_ok, dedupe_cross_board=True, label=label)
+    if required_terms:
+        combined.metadata["excluded_by_required_terms"] = excluded
     if len(combined.records) > limit * 2:
         combined.records = combined.records[:limit * 2]
     return combined

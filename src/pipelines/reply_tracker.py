@@ -331,6 +331,72 @@ def apply_auto_suppression(suppressed_entries: list[dict[str, str]], home: str |
     return {"dnc_path": str(dnc_path), "added": added, "added_count": len(added)}
 
 
+def _company_key(value: Any) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
+def sync_positive_replies(classified: list[dict[str, Any]], vault: str | Path) -> dict[str, Any]:
+    """Match one recognized company to one live CRM note without touching contact history."""
+    import crm_board
+
+    root = Path(vault).expanduser().absolute()
+    by_company: dict[str, list[tuple[Path, str]]] = {}
+    for note in crm_board._iter_live_lead_notes(root):
+        meta, _, errors = crm_board.parse_frontmatter(note.read_text(encoding="utf-8"))
+        key = _company_key(meta.get("company"))
+        if key:
+            stage = "invalid_note" if errors else str(meta.get("단계") or meta.get("stage") or "소싱됨").strip()
+            by_company.setdefault(key, []).append((note, stage))
+
+    suppressed = {
+        _company_key(reply.get("company"))
+        for reply in classified if reply["classification"]["needs_suppression"]
+    }
+    outcomes = []
+    seen = set()
+    for reply in classified:
+        if not reply["classification"]["is_positive"]:
+            continue
+        company = reply.get("company") or ""
+        key = _company_key(company)
+        if key in seen:
+            continue
+        seen.add(key)
+        matches = by_company.get(key, [])
+        if not key:
+            status = "missing_company"
+        elif key in suppressed:
+            status = "suppressed"
+        elif not matches:
+            status = "no_match"
+        elif len(matches) > 1:
+            status = "ambiguous_company"
+        else:
+            note, stage = matches[0]
+            body = reply.get("body") or ""
+            body = re.split(r"(?m)^On .+ wrote:\s*$|^[- ]*Original Message[- ]*\s*$", body, maxsplit=1)[0]
+            body = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith(">"))
+            positive_body = classify_reply(body)["is_positive"]
+            contradictory = any(pattern.search(body) for label, pattern in _RULES if label.startswith("negative_"))
+            if stage == "invalid_note":
+                status = "invalid_note"
+            elif stage == "회신옴":
+                status = "already_replied"
+            elif stage not in {"소싱됨", "컨택함"}:
+                status = "stage_preserved"
+            elif not positive_body or contradictory:
+                status = "unclear_positive"
+            else:
+                result = crm_board.update_lead_stage(note, "회신옴", vault_dir=root, expected_stage=stage)
+                status = "updated" if result["updated"] else "stage_preserved"
+        outcomes.append({"company": company, "status": status, "matching_notes": len(matches)})
+
+    return {
+        "updated_count": sum(outcome["status"] == "updated" for outcome in outcomes),
+        "companies": outcomes,
+    }
+
+
 def score_campaign_replies(
     replies: list[dict[str, str]],
     *,
@@ -339,10 +405,13 @@ def score_campaign_replies(
     home: str | Path | None = None,
     vault: str | Path | None = None,
     apply_suppression: bool = False,
+    sync_crm: bool = False,
     use_jev: bool = False,
     opener=None,
 ) -> dict[str, Any]:
     """Deduplicate to first reply per lead, classify, score Positive Reply Rate, and update Vault/DNC."""
+    if sync_crm and not vault:
+        raise ValueError("--sync-crm을 사용하려면 --vault에 영업 노트 폴더를 지정하세요.")
     first_per_lead: list[dict[str, str]] = []
     seen_leads: set[str] = set()
     for r in replies:
@@ -437,7 +506,7 @@ def score_campaign_replies(
         "angle_performance": angle_summary,
         "risk_flags": risk_flags,
         "action_needed_positive": [
-            {"company": c["company"], "label": c["classification"]["label"], "subject": c["subject"]}
+            {"company": c.get("company", ""), "label": c["classification"]["label"], "subject": c.get("subject", "")}
             for c in classified if c["classification"]["is_positive"]
         ],
         "suppression_candidates_count": len(suppress_candidates),
@@ -497,6 +566,9 @@ def score_campaign_replies(
             "learnings_json": str(learn_json_path),
         }
 
+    if sync_crm and vault:
+        report["crm_sync"] = sync_positive_replies(classified, vault)
+
     return report
 
 
@@ -507,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--campaign", default="outbound-campaign")
     ap.add_argument("--home")
     ap.add_argument("--vault")
+    ap.add_argument("--sync-crm", action="store_true", help="긍정 답장이 회사명과 리드 노트 하나에 일치할 때 단계 갱신")
     ap.add_argument("--apply-suppression", action="store_true", help="수신거부/바운스/항의 대상을 $HERMES_HOME/do-not-contact.txt에 자동 추가")
     ap.add_argument("--use-jev", action="store_true", help="TYPESAFE_API_KEY가 있으면 모호한 답장을 Jev로 보정")
     ap.add_argument("--json", action="store_true")
@@ -521,6 +594,7 @@ def main(argv: list[str] | None = None) -> int:
             home=paths.normalize_home(args.home),
             vault=args.vault,
             apply_suppression=args.apply_suppression,
+            sync_crm=args.sync_crm,
             use_jev=args.use_jev,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))

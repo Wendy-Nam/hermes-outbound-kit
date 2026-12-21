@@ -42,6 +42,8 @@ PAIN_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("해외 파견·출장 안전/의료 대응", ("evacuation", "medical", "expat", "travel risk", "duty of care", "offshore", "해외", "주재원", "출장", "후송", "안전", "hse", "ehs"), "기존 글로벌 계약에서 빠진 국가·프로젝트·한국 귀환 인계 구간부터 부분 보완 제안"),
     ("클라우드·보안·컴플라이언스", ("security", "soc2", "iso 27001", "cloud", "zero trust", "보안", "클라우드", "컴플라이언스"), "신규 규제·인증 대응이 급한 팀부터 작은 범위 검증 제안"),
     ("제조·설비·물류 자동화", ("factory", "plant", "mes", "plc", "logistics", "supply chain", "제조", "공장", "물류", "스마트팩토리"), "특정 라인·거점 1곳에서 짧은 시험 운영 후 확대 제안"),
+    ("상수도 관망·누수 탐사", ("water utility", "leak locate", "leak detection", "water loss", "상수도", "누수탐사"), "기존 탐사 범위와 현장 비교 시험 조건 확인"),
+    ("고객 상담 채널 운영", ("customer support", "customer service", "helpdesk", "contact center", "고객상담", "고객 상담"), "상담 이력을 통합할 채널과 연동 범위 확인"),
     ("데이터·AI·업무 자동화", ("ai", "data", "analytics", "automation", "mlops", "데이터", "자동화", "파이프라인"), "반복 수작업이 가장 큰 1개 워크플로부터 먼저 적용 제안"),
 )
 
@@ -51,13 +53,14 @@ _TAG_STRIP_RE = re.compile(r"<[^>]+>")
 
 def _norm_url(url: str) -> str:
     cleaned = sources.canonical_url(url or "")
-    return cleaned.rstrip("/").lower() if cleaned else ""
+    return cleaned.rstrip("/") if cleaned else ""
 
 
 def _infer_pain_and_angle(text: str) -> tuple[str, str]:
     low = (text or "").lower()
     for pain, keywords, angle in PAIN_RULES:
-        if any(k in low for k in keywords):
+        if any((re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", low) if k.isascii() else k in low)
+               for k in keywords):
             return pain, angle
     return "핵심 운영 과제 해결", "전체 교체 대신 기존 계약·업무에서 비어 있는 1개 구간부터 작은 시험 운영 제안"
 
@@ -125,30 +128,71 @@ def fetch_competitor_rss(
     return out, errors
 
 
+_CONTENT_PATH = re.compile(
+    r"/(?:case[-_]?stud(?:y|ies)|cases|success[-_]?stor(?:y|ies)|customer[-_]stor(?:y|ies)|"
+    r"news|press[-_]releases?|insights|blog)/[^/]+", re.I
+)
+_PAGE_CHROME = re.compile(r"<!--.*?-->|<(nav|header|footer|script|style|template)\b[^>]*>.*?</\1\s*>", re.I | re.S)
+_HEADING = re.compile(r"<h1\b[^>]*>(.*?)</h1\s*>", re.I | re.S)
+_ARTICLE = re.compile(r"<(?:article|main)\b[^>]*>(.*?)</(?:article|main)\s*>", re.I | re.S)
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTRIBUTE = re.compile(r"""([\w:-]+)\s*=\s*(['"])(.*?)\2""", re.S)
+_AUXILIARY_PAGE = re.compile(
+    r"(?:^|/)(?:privacy(?:[-_]policy)?|cookies?(?:[-_]policy)?|terms(?:[-_]of[-_]use)?|accessibility|"
+    r"contact(?:[-_]us)?|about(?:[-_]us)?|category|tags?|page|author|login|search|subscribe)(?:/|$)", re.I
+)
+
+
+def _page_text(value: str) -> str:
+    return " ".join(html_lib.unescape(_TAG_STRIP_RE.sub(" ", value)).split())
+
+
 def parse_html_case_studies(raw_html: str | bytes, base_url: str, *, competitor_name: str = "") -> list[dict[str, Any]]:
-    """Extract likely case-study/news links and titles from a public competitor page."""
+    """Extract articles and same-site article links, without menus or policy links."""
     text = raw_html.decode("utf-8-sig", errors="replace") if isinstance(raw_html, bytes) else (raw_html or "")
+    base = urllib.parse.urlsplit(base_url)
+    competitor = competitor_name or base.hostname or "경쟁사"
+    content = _PAGE_CHROME.sub("", text)
     out: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    for m in _LINK_HEADING_RE.finditer(text):
-        href = html_lib.unescape(m.group(1).strip())
-        label = html_lib.unescape(re.sub(r"\s+", " ", _TAG_STRIP_RE.sub(" ", m.group(2)))).strip()
-        if len(label) < 12 or len(label) > 200:
+
+    def append(url, title, summary=""):
+        norm = _norm_url(url)
+        if norm and norm not in seen_urls and 4 <= len(title) <= 200:
+            seen_urls.add(norm)
+            out.append({"competitor": competitor, "industry": "공개 사례", "title": title,
+                        "summary": summary[:400], "url": url, "date": ""})
+
+    metadata = {}
+    for tag in _META.findall(content):
+        attrs = {key.lower(): value for key, _, value in _ATTRIBUTE.findall(tag)}
+        name = attrs.get("property") or attrs.get("name")
+        if name and attrs.get("content"):
+            metadata[name.lower()] = attrs["content"]
+
+    article = _ARTICLE.search(text)
+    heading = _HEADING.search(article[1] if article else content)
+    if heading and not _AUXILIARY_PAGE.search(base.path) and (
+        _CONTENT_PATH.search(base.path) or (article and metadata.get("og:type") == "article")
+    ):
+        summary = metadata.get("og:description") or metadata.get("description") or ""
+        append(base_url, _page_text(heading[1]), _page_text(summary))
+
+    for link in _LINK_HEADING_RE.finditer(content):
+        href = html_lib.unescape(link[1].strip())
+        if not href or href.startswith("#"):
             continue
-        resolved = urllib.parse.urljoin(base_url, href)
-        norm = _norm_url(resolved)
-        if not norm or norm in seen_urls:
+        try:
+            resolved = urllib.parse.urljoin(base_url, href)
+            target = urllib.parse.urlsplit(resolved)
+        except ValueError:
             continue
-        seen_urls.add(norm)
-        out.append({
-            "competitor": competitor_name or (urllib.parse.urlsplit(base_url).hostname or "경쟁사"),
-            "industry": "공개 사례",
-            "title": label,
-            "summary": "",
-            "url": resolved,
-            "date": "",
-        })
-    return out[:40]
+        if target.hostname != base.hostname or not _CONTENT_PATH.search(target.path) or _AUXILIARY_PAGE.search(target.path):
+            continue
+        append(resolved, _page_text(link[2]))
+        if len(out) >= 40:
+            break
+    return out
 
 
 def fetch_competitor_pages(
@@ -174,22 +218,22 @@ def fetch_competitor_pages(
             rendered = web_extract.render_js_page(u, home=home, formats=("html", "markdown"), opener=opener)
             if rendered.get("status") == "ok" and (rendered.get("html") or rendered.get("markdown")):
                 html_src = rendered.get("html") or ""
+                rendered_cases = []
                 if html_src:
-                    parsed = parse_html_case_studies(html_src, u, competitor_name=competitor_name)
-                elif rendered.get("markdown"):
-                    for line in rendered["markdown"].splitlines():
-                        m = re.search(r"\[([^\]]{12,180})\]\((https?://[^)]+)\)", line)
-                        if m:
-                            parsed.append({
-                                "competitor": competitor_name or "경쟁사",
-                                "industry": "공개 사례",
-                                "title": m.group(1).strip(),
-                                "summary": "",
-                                "url": m.group(2).strip(),
-                                "date": "",
-                            })
+                    rendered_cases = parse_html_case_studies(html_src, u, competitor_name=competitor_name)
+                if not rendered_cases and rendered.get("markdown"):
+                    links = re.findall(r"\[([^\]\n]{4,200})\]\(([^)\s]+)\)", rendered["markdown"])
+                    anchors = "\n".join(
+                        f'<a href="{html_lib.escape(url, quote=True)}">{html_lib.escape(label)}</a>'
+                        for label, url in links
+                    )
+                    rendered_cases = parse_html_case_studies(anchors, u, competitor_name=competitor_name)
+                if rendered_cases:
+                    parsed = rendered_cases
             elif rendered.get("status") in ("missing_key", "js_renderer_unavailable") and not parsed:
                 errors.append(f"{u}: js_shell_detected ({rendered.get('hint') or 'Crawl4AI 필요'})")
+        if not parsed:
+            errors.append(f"{u}: 공개 사례나 발표를 확인하지 못했습니다.")
         out.extend(parsed)
     return out, errors
 
@@ -322,8 +366,12 @@ def export_market_intel_to_vault(
 
     sig_rows = []
     for s in signals:
+        title = html_lib.escape(s["title"][:100]).replace("|", "&#124;").replace("[", "&#91;").replace("]", "&#93;")
+        if s["url"]:
+            target = urllib.parse.quote(s["url"], safe=":/%#?&=+@,;_$~!*-")
+            title = f"[{title}]({target})"
         sig_rows.append(
-            f"| {s['id']} | {s['diff_status']} | {s['competitor']} | {s['industry']} | {s['title'][:50]} | {s['pain_theme']} |"
+            f"| {s['id']} | {s['diff_status']} | {s['competitor']} | {s['industry']} | {title} | {s['pain_theme']} |"
         )
     ledger_md = (
         "# 경쟁사 신호 원장 (Competitor Signals)\n\n"
@@ -368,14 +416,28 @@ def export_market_intel_to_vault(
     queue_path.write_text(queue_md, encoding="utf-8")
 
     readme_path = mi_dir / "README.md"
+    procurement_link = "- 나라장터 발주계획·공고: [[Procurement/G2B 발주계획 원장]]"
+    procurement_missing = "- 나라장터 발주계획·공고: 원장 생성 전"
+    procurement_line = (procurement_link if (mi_dir / "Procurement" / "G2B 발주계획 원장.md").is_file()
+                        else procurement_missing)
     if not readme_path.exists():
         readme_path.write_text(
             "# Market Intelligence 안내\n\n"
             "- 경쟁사 신호 원장: [[Competitor-Signals]]\n"
             "- 비슷한 고객 발굴 큐: [[Lookalike-Queue]]\n"
-            "- 나라장터 발주계획·공고: [[Procurement/G2B 발주계획 원장]]\n",
+            f"{procurement_line}\n",
             encoding="utf-8",
         )
+
+    elif not readme_path.is_symlink():
+        body = readme_path.read_text(encoding="utf-8")
+        if body.startswith("# Market Intelligence 안내\n"):
+            update = re.sub(
+                rf"^(?:{re.escape(procurement_link)}|{re.escape(procurement_missing)})$",
+                lambda _: procurement_line, body, flags=re.M,
+            )
+            if update != body:
+                readme_path.write_text(update, encoding="utf-8")
 
     return {
         "ledger": str(ledger_path),

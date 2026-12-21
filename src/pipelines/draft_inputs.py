@@ -1,0 +1,128 @@
+"""Adapt wizard settings and reviewed domestic reports without rewriting the originals."""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import json
+
+from radar_web import public_url
+from search_profile import PROFILE_NAME, _dnc_items, _home, _read_profile
+from sources_ats import _norm_company_key
+from sources_kr_jobs import KST, job_deadline_passed
+from workflow import _build_draft_profile, _load_dnc_keys
+import paths
+
+
+def draft_home(config, home=None, config_path=None):
+    if home is not None:
+        return paths.normalize_home(home)
+    path = Path(config_path or "setup.json").expanduser().absolute()
+    return _home(path, config)
+
+
+def draft_profile(config, home, *, explicit=True):
+    saved = _build_draft_profile(config, home)
+    if explicit:
+        # A new product must not inherit a previous campaign's promises or question.
+        for key in ("value_proposition", "proof_points", "sender_cta"):
+            saved[key] = config.get(key, "")
+        style = dict(saved.get("writing_style") or {})
+        patterns = dict(style.get("patterns") or {})
+        patterns.pop("preferred_cta", None)
+        if style:
+            saved["writing_style"] = dict(style, patterns=patterns)
+        sender = _read_profile(home / "sender-profile.json") or {}
+        if any(config.get(key) and sender.get(field) and config[key] != sender[field]
+               for key, field in (("sender_name", "name"), ("sender_company", "company"))):
+            for key in ("sender_name", "sender_company", "sender_contact", "sender_role",
+                        "outreach_tone", "outreach_channel"):
+                saved[key] = config.get(key, "")
+            saved.pop("writing_style", None)
+    return saved
+
+
+def draft_denied(config, home):
+    installed = _read_profile(home / PROFILE_NAME) or {}
+    merged = [*_dnc_items(config.get("do_not_contact")), *_dnc_items(installed.get("do_not_contact"))]
+    return _load_dnc_keys({"do_not_contact": merged}, home)
+
+
+def setup_profile(config, home):
+    saved = draft_profile(config, home)
+    if str(saved.get("draft_language") or "ko").lower() != "ko":
+        raise ValueError("draft generate는 한국어만 지원합니다. 영어 등 현지어 초안은 outbound.py overseas를 사용하세요.")
+    fields = {"product": "제품", "sender_company": "발신 회사", "sender_name": "발신자 이름"}
+    missing = [label for key, label in fields.items() if not str(saved.get(key) or "").strip()]
+    if missing:
+        raise ValueError("setup.json에 " + ", ".join(missing) + "을 입력한 뒤 다시 실행하세요.")
+    style = saved.get("writing_style", {}).get("patterns", {})
+    closing = style.get("preferred_closing") or "감사합니다."
+    question = saved.get("sender_cta") or style.get("preferred_cta") or "지금은 이 업무를 어떻게 처리하고 계신가요?"
+    benefit = saved.get("value_proposition") or f"소개드릴 제품은 {saved['product']}입니다."
+    return {
+        "company": saved["sender_company"], "sender": saved["sender_name"],
+        "product": saved["product"], "owner_label": saved["product"],
+        "sender_intro": "{company}의 {sender}입니다.",
+        "dm_intro": "{company} {sender}입니다.",
+        "subject": "[{company}] {lead} 담당자님께 질문",
+        "sign": closing + "\n{sender} 드림",
+        "triggers": {"hire": "{site}에서 ‘{detail}’ 채용 공고를 봤습니다.",
+                     "hire_nodetail": "{site}에서 채용 공고를 봤습니다.",
+                     "funding": "투자 유치 소식을 봤습니다.",
+                     "default": "공개 자료에서 ‘{detail}’ 내용을 봤습니다."},
+        "angles": [{"key": "제품 설정", "question": question, "benefit": [benefit],
+                    "dm_benefit": benefit, "cta": "편하실 때 답장 주세요.", "dm_cta": "편하게 답장 주세요."}],
+    }
+
+
+def _closed(row, today):
+    if row.get("status") == "closed":
+        return True
+    return job_deadline_passed(row.get("deadline_at") or row.get("dealine_at"), today)
+
+
+def reviewed_rows(report, today=None):
+    if not isinstance(report, dict) or report.get("review_state") != "reviewed":
+        raise ValueError("원문을 검토한 뒤 radar --review와 --keep으로 남긴 JSON을 사용하세요.")
+    today = today or datetime.now(KST).date()
+    rows = []
+    for channel in report.get("channels", []):
+        signal = {"jobs": "hire", "funding": "funding"}.get(channel.get("id"), "default")
+        for row in channel["rows"]:
+            if _closed(row, today):
+                continue
+            url = row.get("evidence_url") or ""
+            if not public_url(url) or not row.get("company") or not row.get("title"):
+                raise ValueError("후보별 회사명, 원문 제목과 공개 링크를 확인하세요.")
+            rows.append({"id": str(row["ref"]), "lead": row["company"], "signal": signal,
+                         "site": row.get("source_label", ""), "detail": row["title"],
+                         "evidence_url": url, "evidence_excerpt": row.get("quote") or row["title"],
+                         "evidence_date": row.get("date") or ""})
+    return rows
+
+
+def prepare(config, leads_path, csv_rows, home=None, *, config_path=None):
+    root = draft_home(config, home, config_path)
+    wizard = "angles" not in config
+    profile = setup_profile(config, root) if wizard else config
+    if not profile.get("angles"):
+        raise ValueError("작성 양식의 angles 목록이 비어 있습니다.")
+    rows = csv_rows
+    if rows is None:
+        report = json.loads(Path(leads_path).read_text(encoding="utf-8-sig"))
+        if wizard and isinstance(report, dict) and report.get("product") != profile["product"]:
+            raise ValueError("제품 설정과 검토 보고서의 제품이 다릅니다. 같은 제품으로 다시 조사하세요.")
+        rows = reviewed_rows(report)
+    denied = draft_denied(config, root)
+    allowed = []
+    today = datetime.now(KST).date()
+    for row in rows:
+        name = row.get("lead") or row.get("company") or ""
+        if not name.strip() or _norm_company_key(name) in denied or _closed(row, today):
+            continue
+        if wizard and not public_url(row.get("evidence_url") or row.get("url") or ""):
+            continue
+        allowed.append(dict(row, lead=name))
+    if not allowed:
+        raise ValueError("작성할 후보가 없습니다. 회사명, 원문 링크, 마감일, 검토 결과와 연락 금지 목록을 확인하세요.")
+    return profile, allowed

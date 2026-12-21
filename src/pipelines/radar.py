@@ -7,10 +7,11 @@ import re
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import radar_business
 import radar_industry
 import radar_investment
 import radar_privacy
@@ -21,8 +22,10 @@ import radar_strategy as strategy
 from radar_web import public_url
 from search_profile import load_search_profile
 from sources_ats import _norm_company_key
+from sources_kr_jobs import KST, job_deadline_passed
 
-COLLECT = {"minutes": radar_minutes.collect, "open": radar_open.collect,
+COLLECT = {"jobs": radar_business.jobs, "funding": radar_business.funding,
+           "minutes": radar_minutes.collect, "open": radar_open.collect,
            "outsourcing": radar_public.outsourcing,
            "software": radar_public.software, "investment": radar_investment.collect,
            "industry": radar_industry.collect, "privacy": radar_privacy.collect}
@@ -127,7 +130,7 @@ def explain_fit(channel, row):
 def investigate(profile, limit=4, plan=False, *, strategy_plan=None, planner="기본 규칙"):
     product = profile["product"].strip()
     customer = str(profile.get("customer") or "").strip()
-    day = date.today()
+    day = datetime.now(KST).date()
     if strategy_plan is None:
         choices = route(product, customer, str(profile.get("value_proposition") or ""))
         if not choices and profile.get("keywords"):
@@ -316,21 +319,48 @@ def research(profile, limit, plan, runtime):
     return reports[-1]
 
 
-def reviewed(path, keep):
+def reviewed(path, keep, *, today=None):
     """Select from a prior discovery run. The reviewing agent cannot create a new evidence row."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("review_state") != "pending":
         raise ValueError("먼저 대화 에이전트 계획으로 조사하세요.")
-    accepted = {int(t) for t in keep.split(",")} if keep != "none" else set()
+    order = list(dict.fromkeys(int(t) for t in keep.split(","))) if keep != "none" else []
+    accepted = set(order)
+    day = today or datetime.now(KST).date()
+    for channel in data["channels"]:
+        if channel["id"] == "jobs":
+            for row in channel["rows"]:
+                if job_deadline_passed(row.get("deadline_at"), day):
+                    row["status"] = "closed"
+                    row["next_step"] = "마감된 채용입니다. 새 공고를 확인하세요."
+                    row["fit"] = "마감되어 이번 제안에서 제외합니다."
     ids = {r["ref"] for r in _active(data)}
     if not accepted <= ids:
         raise ValueError("종료 또는 확인되지 않은 자료는 선택할 수 없습니다.")
     for c in data["channels"]:
         data["excluded"] += sum(r["ref"] not in accepted and r["status"] != "closed" for r in c["rows"])
         c["rows"] = [r for r in c["rows"] if r["ref"] in accepted or r["status"] == "closed"]
+        c["rows"].sort(key=lambda row: order.index(row["ref"]) if row["ref"] in accepted else len(order))
         for r in c["rows"]:
+            if c["id"] == "jobs" and r["ref"] in accepted:
+                r["priority"] = order.index(r["ref"]) + 1
+                if r.get("detail_verified") and r["quote"] != r["title"]:
+                    basis = "공고 본문에 담당 업무가 나옵니다."
+                elif r["quote"].startswith("분야"):
+                    basis = "직무 분류에서 찾은 단서입니다. 실제 담당 범위는 확인이 필요합니다."
+                else:
+                    basis = "공고 제목에서 찾은 단서입니다. 상세 업무를 확인하세요."
+                r["fit"] = " ".join(filter(None, (basis, c.get("signal"))))
             if not public_url(r["evidence_url"]):
                 raise ValueError("원문을 확인할 수 없습니다.")
+    # Same file can be passed to the existing job_signal importer. Never export closed rows.
+    if any(c["id"] == "jobs" for c in data["channels"]):
+        data["records"] = [dict(company=r["company"], title=r["title"], description=r["quote"],
+                                url=r["evidence_url"], published_at=r.get("date") or None,
+                                deadline_at=r.get("deadline_at") or None,
+                                source=r.get("source_label") or "jobs")
+                           for c in data["channels"] if c["id"] == "jobs"
+                           for r in c["rows"] if r["status"] != "closed"]
     data["review_state"] = "reviewed"
     data["message"] = "대화 에이전트가 제품과 원문의 관련성을 대조했습니다. 실제 구매 여부는 추가 확인이 필요합니다."
     return data
