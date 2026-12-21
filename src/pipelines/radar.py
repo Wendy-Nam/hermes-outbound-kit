@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -15,10 +16,14 @@ import radar_industry
 import radar_investment
 import radar_privacy
 import radar_public
+import radar_minutes
+import radar_open
+import radar_strategy as strategy
 from radar_web import public_url
 from sources_ats import _norm_company_key
 
-COLLECT = {"outsourcing": radar_public.outsourcing,
+COLLECT = {"minutes": radar_minutes.collect, "open": radar_open.collect,
+           "outsourcing": radar_public.outsourcing,
            "software": radar_public.software, "investment": radar_investment.collect,
            "industry": radar_industry.collect, "privacy": radar_privacy.collect}
 FACILITIES = ("치매안심센터", "복지관", "청소년시설", "청소년센터", "체육센터", "체육시설", "도서관",
@@ -92,6 +97,13 @@ def _items(value):
 
 def explain_fit(channel, row):
     source = channel["id"]
+    if row["status"] == "closed":
+        return "완료·종료 근거가 있어 이번 제안에서 제외합니다."
+    if channel.get("signal"):
+        matches = [t for t in channel["terms"] if t.replace(" ", "").lower() in
+                   (row["title"] + row["quote"]).replace(" ", "").lower()]
+        context = " · ".join(matches) + " 관련 자료입니다. " if matches else ""
+        return context + "추가로 확인할 내용 · " + channel["signal"]
     if source == "investment":
         matched = [t for t in channel["terms"] if t.casefold() in row["title"].casefold()]
         if "자동화" in channel["terms"] and "자동화" not in matched:
@@ -112,15 +124,26 @@ def explain_fit(channel, row):
     return "등록된 사업 범위에서 제공할 수 있는 기능과 공급 조건을 확인하세요."
 
 
-def investigate(profile, limit=4, plan=False):
+def investigate(profile, limit=4, plan=False, *, strategy_plan=None, planner="기본 규칙"):
     product = profile["product"].strip()
     customer = str(profile.get("customer") or "").strip()
     day = date.today()
-    choices = route(product, customer, str(profile.get("value_proposition") or ""))
-    if not choices and profile.get("keywords"):
-        choices = route(product, customer, str(profile.get("value_proposition") or "") + " " +
-                        " ".join(_items(profile.get("keywords"))))
-    report = dict(as_of=day.isoformat(), product=product, customer=customer, channels=choices, excluded=0, plan=plan)
+    if strategy_plan is None:
+        choices = route(product, customer, str(profile.get("value_proposition") or ""))
+        if not choices and profile.get("keywords"):
+            choices = route(product, customer, str(profile.get("value_proposition") or "") + " " +
+                            " ".join(_items(profile.get("keywords"))))
+    else:
+        proposal = strategy.validate(strategy_plan)
+        choices = [dict(c, name=strategy.CHANNELS[c["id"]], rows=[], warnings=[]) for c in proposal["channels"]]
+    report = dict(as_of=day.isoformat(), product=product, customer=customer, channels=choices,
+                  excluded=0, plan=plan, planner=planner)
+    if strategy_plan is not None:
+        report["analysis"] = {key: proposal[key] for key in strategy.FIELDS}
+        if proposal["question"]:
+            report["message"] = proposal["question"]
+    elif not choices:
+        report["message"] = "기본 규칙으로 맞는 경로를 찾지 못했습니다. Hermes 대화에서 제품 설명으로 조사를 요청하거나 로컬 모델을 연결하세요."
     if plan or not choices:
         return report
     blocked = {_norm_company_key(s) for s in _items(profile.get("do_not_contact"))} - {""}
@@ -161,7 +184,7 @@ def investigate(profile, limit=4, plan=False):
                     if codes:
                         r["status"] = "review"
                         r["next_step"] = "업종 대분류만 일치합니다. 세부 생산품과 실제 입주계약을 확인하세요."
-                if channel["id"] == "investment":
+                if channel["id"] == "investment" and strategy_plan is None:
                     title = r["title"].casefold()
                     sectors = [t for t in terms if t in SECTORS]
                     machinery = [t for t in terms if t in MACHINES[:8]]
@@ -185,10 +208,16 @@ def summary(report, markdown=False):
     lines = [f"# {clean(report['product'])} · {report['as_of']}", ""]
     if report["customer"]:
         lines.append("대상 고객 · " + clean(report["customer"]))
-    if not report["channels"]:
-        lines.append("다섯 채널에서 맞는 자료를 고르기 어렵습니다. 제품이 쓰이는 업무와 고객 업종을 덧붙여 주세요.")
+    lines.append("조사 방식 · " + clean(report["planner"]))
+    for field, value in report.get("analysis", {}).items():
+        if value:
+            lines.append(strategy.FIELDS[field] + " · " + clean(value))
+    if report.get("message"):
+        lines.append(clean(report["message"]))
     for c in report["channels"]:
         lines += ["", f"## {c['name']} · {', '.join(c['terms'])}", c["reason"]]
+        if c.get("signal"):
+            lines.append("찾을 근거 · " + clean(c["signal"]))
         for w in c["warnings"]:
             lines.append("주의 · " + clean(w))
         if not c["rows"] and not report["plan"]:
@@ -222,12 +251,130 @@ def save_note(vault, report):
     raise ValueError("저장할 이름을 지정할 수 없습니다.")
 
 
+MODEL_FAILURE = (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError)
+
+
+def _active(report):
+    return [r for c in report["channels"] for r in c["rows"] if r["status"] != "closed"]
+
+
+def research(profile, limit, plan, runtime):
+    proposal = strategy.generate(runtime, profile)
+    method = "로컬 모델 · " + runtime[1]
+    reports = []
+    for attempt in range(2):
+        current = investigate(profile, limit if plan else min(20, limit + 3), plan,
+                              strategy_plan=proposal, planner=method)
+        if plan or not current["channels"]:
+            return current
+        reports.append(current)
+        rows = _active(current)
+        try:
+            selected = strategy.relevant(runtime, profile, rows)
+        except MODEL_FAILURE:
+            current["message"] = "모델이 관련성을 검토하지 못했습니다. 원문을 직접 대조하세요."
+            for row in rows:
+                row["status"] = "review"
+            selected = set(range(len(rows)))
+        retain = {id(rows[i]) for i in selected}
+        current["excluded"] += len(rows) - len(retain)
+        for channel in current["channels"]:
+            channel["rows"] = [r for r in channel["rows"] if r["status"] == "closed" or id(r) in retain][:limit]
+        if _active(current) or attempt:
+            break
+        if all(c["warnings"] and not c["rows"] for c in current["channels"]) and not rows:
+            current["message"] = "모든 채널에서 조회 오류가 발생했습니다. 수요가 없는 것으로 판단할 수 없습니다."
+            break
+        # Refinement can select observed public phrases only. No page controls a tool call.
+        previous = {c["id"]: c["terms"] for c in current["channels"]}
+        try:
+            alternative = strategy.refine(runtime, profile, proposal)
+        except MODEL_FAILURE:
+            alternative = None
+        if not alternative or {c["id"]: c["terms"] for c in alternative["channels"]} == previous:
+            try:
+                alternative = strategy.generate(runtime, profile,
+                    "첫 조사에 적합한 원문이 없었다. 더 짧은 현장 용어와 다른 출처로 다시 설계한다. "
+                    + json.dumps(previous, ensure_ascii=False))
+            except MODEL_FAILURE:
+                break
+        if not alternative["channels"] or {c["id"]: c["terms"] for c in alternative["channels"]} == previous:
+            break
+        proposal = alternative
+    if len(reports) > 1:
+        first, last = reports
+        last["message"] = "첫 조사에서 적합한 후보를 찾지 못해 검색어와 자료를 다시 골랐습니다. " + last.get("message", "")
+        seen = {r["evidence_url"] for c in last["channels"] for r in c["rows"]}
+        for c in first["channels"]:
+            c["rows"] = [r for r in c["rows"] if r["evidence_url"] not in seen]
+            c["name"] += " · 첫 조사"
+        last["channels"].extend(first["channels"])
+        last["excluded"] += first["excluded"]
+    return reports[-1]
+
+
+def reviewed(path, keep):
+    """Select from a prior discovery run. The reviewing agent cannot create a new evidence row."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("review_state") != "pending":
+        raise ValueError("먼저 대화 에이전트 계획으로 조사하세요.")
+    accepted = {int(t) for t in keep.split(",")} if keep != "none" else set()
+    ids = {r["ref"] for r in _active(data)}
+    if not accepted <= ids:
+        raise ValueError("종료 또는 확인되지 않은 자료는 선택할 수 없습니다.")
+    for c in data["channels"]:
+        data["excluded"] += sum(r["ref"] not in accepted and r["status"] != "closed" for r in c["rows"])
+        c["rows"] = [r for r in c["rows"] if r["ref"] in accepted or r["status"] == "closed"]
+        for r in c["rows"]:
+            if not public_url(r["evidence_url"]):
+                raise ValueError("원문을 확인할 수 없습니다.")
+    data["review_state"] = "reviewed"
+    data["message"] = "대화 에이전트가 제품과 원문의 관련성을 대조했습니다. 실제 구매 여부는 추가 확인이 필요합니다."
+    return data
+
+
+def execute(profile, args):
+    if args.strategy:
+        try:
+            raw = sys.stdin.read(32769) if args.strategy == "-" else Path(args.strategy).read_text(encoding="utf-8")
+            if len(raw) > 32768:
+                raise ValueError
+            data = investigate(profile, args.limit, args.plan, strategy_plan=json.loads(raw),
+                               planner="대화 에이전트의 제품 분석")
+            if not args.plan and data["channels"]:
+                data["review_state"] = "pending"
+                data["message"] = "관련성 검토 전 자료입니다. 제품 용도와 구매 주체가 일치하는지 원문을 대조하세요."
+                for i, row in enumerate((r for c in data["channels"] for r in c["rows"]), 1):
+                    row["ref"] = i
+            return data
+        except (ValueError, OSError, RecursionError):
+            raise ValueError("조사 계획이 유효하지 않아 검색하지 않았습니다. --brief로 형식을 확인하세요.") from None
+    if args.planner == "rules":
+        return investigate(profile, args.limit, args.plan)
+    try:
+        with strategy.local_runtime() as runtime:
+            return research(profile, args.limit, args.plan, runtime)
+    except MODEL_FAILURE:
+        if args.planner == "local":
+            raise ValueError("로컬 모델 실행 또는 계획 검증에 실패했습니다. Ollama 설치와 모델을 확인하세요.") from None
+        result = investigate(profile, args.limit, args.plan)
+        result["planner"] = "로컬 모델 사용 불가 · 기본 규칙 사용"
+        return result
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="제품 설명으로 공개자료 5종 중 맞는 채널을 골라 영업 후보를 조사합니다.")
+    parser = argparse.ArgumentParser(description="구매 상황을 분석해 근거가 남을 채널과 검색어를 선택합니다.")
     parser.add_argument("--product", help="제품이 하는 일과 쓰는 업종")
     parser.add_argument("--customer", help="주요 고객")
     parser.add_argument("--config", type=Path, help="저장한 영업 프로필 또는 setup.json")
     parser.add_argument("--limit", type=int, default=4, help="채널당 최대 표시 건수 (1~20)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--review", type=Path, help="에이전트가 대조한 이전 --strategy JSON 파일")
+    parser.add_argument("--keep", help="검토 후 남길 자료 번호 목록 또는 none")
+    mode.add_argument("--strategy", help="대화 에이전트가 작성한 계획 JSON 파일 또는 표준 입력(-)")
+    mode.add_argument("--planner", choices=["auto", "local", "rules"], default="auto",
+                      help="기본은 로컬 모델 우선. rules는 모델 없이 기존 규칙만 사용")
+    mode.add_argument("--brief", action="store_true", help="대화 에이전트용 지침과 형식 출력")
     parser.add_argument("--plan", action="store_true", help="검색 없이 채널과 선정 이유 확인")
     parser.add_argument("--json", action="store_true", help="표준 출력에 JSON 표시")
     parser.add_argument("--html", type=Path, help="브라우저용 보고서 파일")
@@ -235,6 +382,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 20:
         parser.error("--limit 범위는 1~20입니다.")
+    if args.review is not None or args.keep is not None:
+        if not args.review or not args.keep or args.plan:
+            parser.error("--review와 --keep을 함께 사용하세요.")
+        try:
+            report = reviewed(args.review, args.keep)
+        except (ValueError, OSError, TypeError, KeyError, AttributeError):
+            parser.error("검토 자료 또는 선택 번호를 확인하세요.")
+        return output(report, args)
     if args.plan and (args.html or args.vault):
         parser.error("--plan은 조회와 저장을 생략합니다.")
     config = args.config or Path("setup.json")
@@ -254,12 +409,22 @@ def main(argv=None):
         data["customer"] = args.customer
     if not isinstance(data.get("product"), str) or not data["product"].strip():
         parser.error("--product에 제품 설명을 적거나 제품 프로필을 저장하세요.")
-    report = investigate(data, args.limit, args.plan)
+    if args.brief:
+        print(json.dumps({"task": strategy.prompt(data), "schema": strategy.SCHEMA}, ensure_ascii=False))
+        return 0
+    try:
+        report = execute(data, args)
+    except ValueError as error:
+        parser.error(str(error))
+    return output(report, args)
+
+
+def output(report, args):
     if args.html:
         from radar_report import render
         args.html.parent.mkdir(parents=True, exist_ok=True)
         args.html.write_text(render([report]), encoding="utf-8")
-    if args.vault and any(c["rows"] for c in report["channels"]):
+    if args.vault and report.get("review_state") != "pending" and any(c["rows"] for c in report["channels"]):
         save_note(args.vault, report)
     print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else summary(report))
     return 0 if report["channels"] else 2

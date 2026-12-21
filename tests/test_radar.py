@@ -48,7 +48,7 @@ class TestRadar(unittest.TestCase):
                                           "sender_email":"hidden@example.org"}), encoding="utf-8")
             out = io.StringIO()
             with patch("radar_web.fetch", side_effect=AssertionError), redirect_stdout(out):
-                self.assertEqual(radar.main(["--config", str(config), "--plan", "--json"]), 0)
+                self.assertEqual(radar.main(["--config", str(config), "--plan", "--json", "--planner", "rules"]), 0)
             data = json.loads(out.getvalue())
             self.assertNotIn("hidden", out.getvalue())
             self.assertEqual(data["channels"][0]["terms"], ["마케팅"])

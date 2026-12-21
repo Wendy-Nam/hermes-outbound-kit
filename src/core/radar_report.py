@@ -6,6 +6,7 @@ from html import escape
 from urllib.parse import parse_qsl, urlsplit
 
 from radar_web import public_url
+from radar_strategy import FIELDS
 
 
 CSS = """
@@ -42,6 +43,8 @@ nav ol { margin: 6px 0 0; padding-left: 1.4rem; }
 .metrics, .terms { margin: 10px 0 0; }
 .metrics { font-weight: 650; }
 .meta, .terms, .status, .note { font-size: .88rem; }
+.product-header + .card { margin: 14px 0 8px; }
+.card dd + dt { margin-top: 10px; }
 .channel { margin-top: 24px; }
 .channel-head { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .reason { margin-top: 6px; }
@@ -77,6 +80,8 @@ dd { margin: 3px 0 0; }
 STATUS = {"watch": "추적 후보", "review": "추가 확인", "closed": "제외"}
 
 CAVEATS = {
+    "minutes": "의회 발언만으로 예산 확정 여부를 알 수 없습니다. 사업계획, 확정예산과 발주 내역을 이어서 확인하세요.",
+    "open": "공식 공고의 원문을 확인했습니다. 지원 대상과 발주 주체는 다를 수 있습니다. 첨부문서의 마감일과 정정 여부를 확인하세요.",
     "software": "수요예보의 금액과 분기는 계획 기준입니다. 같은 사업의 최신 발주 상태를 확인하세요.",
     "outsourcing": "운영기관, 계약 종료일과 후속 공모 일정은 최신 공고나 선정 결과에서 확인하세요.",
     "investment": "투자 계획의 변경 여부와 실제 장비 발주는 최신 정정 공시와 구매 공고로 확인하세요.",
@@ -137,6 +142,8 @@ def _channel(channel: dict, planned: bool = False) -> str:
     reason = f'<p class="reason">{_text(channel["reason"])}</p>' if channel.get("reason") else ""
     terms = " · ".join(_text(term) for term in channel.get("terms", []))
     terms_label = f'<p class="terms"><span class="label">선정 키워드</span> {terms}</p>' if terms else ""
+    if channel.get("signal"):
+        terms_label += f'<p class="terms"><span class="label">찾을 근거</span> {_text(channel["signal"])}</p>'
     caveat = channel.get("caveat") or CAVEATS.get(channel.get("id"), "")
     note = f'<p class="note terms">{_text(caveat)}</p>' if caveat else ""
     warnings = channel.get("warnings", [])
@@ -170,6 +177,13 @@ def _product(report: dict, index: int) -> str:
         metrics += f' · 검토에서 걸러진 자료 {excluded}건'
     if planned:
         metrics = f'검색 계획 · 예정 채널 {len(channels)}개'
+    analysis = "".join(f"<dt>{label}</dt><dd>{_text(report['analysis'][field])}</dd>"
+                       for field, label in FIELDS.items() if report.get("analysis", {}).get(field))
+    insight = f'<article class="card"><h3>제품을 이렇게 이해했습니다</h3><dl>{analysis}</dl></article>' if analysis else ""
+    if report.get("planner"):
+        insight += f'<p class="meta">조사 방식 · {_text(report["planner"])}</p>'
+    if channels and report.get("message"):
+        insight += f'<p class="note">{_text(report["message"])}</p>'
     if channels:
         results = "".join(_channel(channel, planned) for channel in channels)
     else:
@@ -179,7 +193,7 @@ def _product(report: dict, index: int) -> str:
             f'<div class="product-header"><p class="label">검색 제품</p>'
             f'<h2 id="title-{index}">{_text(report.get("product"))}</h2>{customer_label}'
             f'<p class="meta"><span class="label">조사 기준일</span> {date_label}</p>'
-            f'<p class="metrics">{metrics}</p></div>{results}</section>')
+            f'<p class="metrics">{metrics}</p></div>{insight}{results}</section>')
 
 
 def render(reports: list[dict]) -> str:

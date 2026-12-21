@@ -80,7 +80,7 @@ description: 초보자에게 쉬운 질문을 조금씩 묻고 Hermes Desktop·�
 명시적으로 원할 때만 `hermes` 초안을 선택합니다. 사용자가 이미 작성한 문구는 `provided`이며 이때
 계약에 맞는 초안 JSON 파일 경로를 반드시 묻습니다.
 
-제품 설명을 바탕으로 실제 영업기회를 찾아 달라는 요청은 `outbound`와 `buying-signals`로 연결하세요. 공개자료 실조회가 요청되면 키트의 `python3 outbound.py radar --json`으로 제품에 맞는 자료를 자동 선택합니다. 제품만 대화에서 지정했으면 `--product`로 전달하세요. 샘플 모드에서는 실제 조회 없이 `--plan`으로 선택 이유만 보여 주세요.
+영업기회 조사 요청이면 `outbound`를 연결하세요. 현재 에이전트가 직접 제품을 이해하고 국내는 `radar --brief`와 `--strategy`로 수집한 뒤 관련성을 검토합니다. 해외는 `overseas-partner-research`를 사용합니다. 샘플·오프라인 요청에는 외부 검색을 수행하지 마세요.
 
 ### 시나리오에 맞는 스킬 연결
 
