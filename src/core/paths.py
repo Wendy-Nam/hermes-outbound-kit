@@ -9,6 +9,7 @@ import src as _src_bootstrap  # noqa: E402,F401
 
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Mapping
 import json
@@ -84,15 +85,22 @@ def resolve_python(home: str | Path, target: str = "auto", *, required: bool = T
     if not facts.is_symlink() and facts.is_file() and facts.stat().st_size <= 1024 * 1024:
         try:
             data = json.loads(facts.read_text(encoding="utf-8-sig"))
-            entry = ((data.get("packages") or {}).get("python") or {}).get("entry")
+            package = (data.get("packages") or {}).get("python") or {}
+            entry = package.get("entry")
+            version = package.get("version")
         except (OSError, ValueError, AttributeError):
-            entry = None
+            entry, version = None, None
         if isinstance(entry, str):
             relative = Path(entry)
             if not relative.is_absolute() and ".." not in relative.parts:
                 managed = root / "tools" / relative
                 candidates.extend(([managed / "python.exe"] if target == "windows" else
                                    [managed / "bin/python3", managed / "bin/python"]))
+                if target == "posix" and isinstance(version, str):
+                    # Upstream's python and python3 entries may be symlinks.
+                    match = re.fullmatch(r"(\d{1,2}\.\d{1,2})\.\d{1,3}(?:\+[A-Za-z0-9._-]+)?", version)
+                    if match:
+                        candidates.append(managed / "bin" / ("python" + match[1]))
     for candidate in candidates:
         if _scoped_file(candidate, root, executable=target != "windows"):
             return candidate

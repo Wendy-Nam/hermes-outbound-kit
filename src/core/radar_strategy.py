@@ -156,6 +156,9 @@ def generate(runtime, profile, retry=""):
     if (len(str(profile.get("product", "")).split()) == 1
             and not profile.get("customer") and not profile.get("value_proposition")):
         retry += "\n한 단어뿐이다. 기능이 명확한 일반 명사가 아니라면 추측하지 말고 channels=[], question에 용도 질문을 쓴다."
+    if not retry:
+        retry = ("업무 이름을 원문 그대로 찾는다. 제품 설명 끝에 업무명과 장비 종류가 함께 있으면 "
+                 "장비 종류를 뺀 업무명을 붙여 쓰고 각 채널의 첫 검색어로 삼는다.")
     port, model = runtime
     for attempt in range(2):
         response = _api(port, "chat", {
@@ -163,7 +166,15 @@ def generate(runtime, profile, retry=""):
             "stream": False, "think": False, "format": SCHEMA, "options": {"temperature": 0, "num_predict": 1200},
         }, timeout=105)
         try:
-            return validate(json.loads(response["message"]["content"]))
+            proposal = validate(json.loads(response["message"]["content"]))
+            # Search the task itself across notices and minutes, without a document label.
+            public = [c for c in proposal["channels"] if c["id"] in {"minutes", "open"}]
+            tasks = [re.sub(r"\s*(?:공고|사업계획서|회의록)$", "", term) for c in public
+                     for term in c["terms"] if term.endswith(("공고", "사업계획서", "회의록"))]
+            for c in public:
+                if tasks and len(tasks[0]) >= 3:
+                    c["terms"] = list(dict.fromkeys([tasks[0], *c["terms"]]))[:3]
+            return validate(proposal)
         except ValueError as error:
             if attempt:
                 raise

@@ -154,6 +154,19 @@ class OverseasDiscoveryTest(unittest.TestCase):
                 outbound.main(["overseas", "discover", "--review", str(pending), "--keep", "99"])
         self.assertEqual(failure.exception.code, 2)
 
+    def test_model_keeps_named_distributor_only_from_selected_case(self):
+        plan = deepcopy(PLAN)
+        plan["channels"][0]["id"] = "cases"
+        url = "https://example.org/case-studies/reference"
+        records = [record("Operator", role="buyer", evidence_url=url),
+                   record("Distributor", role="distributor", evidence_url=url),
+                   record("Other", role="distributor", evidence_url=url + "-other")]
+        with patch.dict(world.COLLECT, {"cases": lambda *_: (records, [])}), patch.object(
+                world.strategy, "infer", return_value={"keep": [1]}):
+            pending = world.gather(PROFILE, plan)
+            result = world.model_review((1, "model"), pending)
+        self.assertEqual([r["company"] for r in world.rows_of(result)], ["Operator", "Distributor"])
+
     def test_local_model_replans_after_first_search_is_empty(self):
         next_plan = deepcopy(PLAN)
         next_plan["channels"][0]["terms"] = ["PHA container"]

@@ -216,6 +216,13 @@ def model_review(runtime, report):
         if not isinstance(result,list) or any(type(i) is not int or i not in ids for i in result):
             raise ValueError("검토 번호 오류")
         keep.update(result)
+    # A verified case can list both its customer and the distributor responsible for it.
+    # Retain the latter as a channel lead when the reviewer selected that same installation.
+    for channel in report["channels"]:
+        if channel["id"] == "cases":
+            sources = {r["evidence_url"] for r in channel["rows"] if r["ref"] in keep and r["role"] == "buyer"}
+            keep.update(r["ref"] for r in channel["rows"] if r["evidence_url"] in sources
+                        and r["status"] != "closed" and r["role"] in {"distributor", "partner"})
     return shortlist(report,keep)
 
 

@@ -177,6 +177,7 @@ details .inside{padding:0 0 16px}
     <label class="field"><span class="required">작업(캠페인) 이름</span><input name="campaign_name" required maxlength="1000" value="B2B SaaS 아웃바운드 캠페인"></label>
     <label class="field"><span class="required">내가 제안하는 제품·서비스</span><textarea name="product" required maxlength="1000" placeholder="예: 제조기업용 AI 비전검사 솔루션"></textarea></label>
     <label class="field"><span class="required">찾고 싶은 회사 (ICP)</span><textarea name="customer" required maxlength="1000" placeholder="예: 생산기술·품질 인력을 채용 중인 중견 제조기업"></textarea></label>
+    <p id="product-change-note" class="hint field full" role="status" hidden>제품에 맞는 고객을 입력해 주세요. 선택했던 직군의 예시 문구와 검색어는 비웠습니다. 직접 입력한 내용은 보존했습니다.</p>
     <label class="field"><span>핵심 가치제안 (1문장)</span><input name="value_proposition" maxlength="1000" placeholder="예: 반복 수작업을 줄이고 품질 편차를 낮춥니다"></label>
     <label class="field"><span>검증된 강점 / 제안 포인트</span><input name="proof_points" maxlength="1000" placeholder="예: 도입 전 PoC 범위와 ROI 가정을 무료로 정리해 드립니다"></label>
   </div>
@@ -452,10 +453,11 @@ details .inside{padding:0 0 16px}
   <button class="submit" type="submit">setup.json 생성 및 다운로드</button>
   <p id="status" class="status" role="status"></p>
   <div class="next-command">
-    내 컴퓨터에 설치한다면 키트 폴더에서 터미널을 열고 연습 데이터로 먼저 확인하세요.<br>
+    내 제품으로 바로 조사하려면 Ollama와 대화 모델을 준비하고 Mac의 Find.command 또는 Windows의 Find.bat을 여세요.<br>영업 노트 설치를 연습할 때만 아래 명령을 실행하세요.<br>
     macOS · Linux <code>python3 outbound.py start --offline --no-launch</code><br>
     Windows <code>py -3 outbound.py start --offline --no-launch</code><br>
-    <code>sample_ready</code>가 보이면 연습이 끝났습니다. 실제 조사와 모델 연결은 키트의 <code>docs/START.md</code>에 안내되어 있습니다. 원격 서버는 <code>docs/SERVER.md</code>를 참고하세요.
+    <code>sample_ready</code>는 연습 결과가 준비됐다는 뜻입니다.<br>
+    국내·해외 공개 자료를 실제로 조사하려면 Ollama와 대화 모델을 설치하고 같은 폴더에서 macOS · Linux는 <code>python3 outbound.py find</code>, Windows는 <code>py -3 outbound.py find</code>를 실행하세요. 명령을 실행할 수 있는 AI 에이전트가 있다면 이 폴더를 열고 저장한 제품으로 국내·해외 조사와 보고서 생성을 요청해도 됩니다. 자세한 방법은 <code>README.md</code>를 참고하세요.
   </div>
 </section>
 
@@ -718,6 +720,15 @@ const vaultMode = document.getElementById('vault_mode');
 const scheduleEnabled = document.getElementById('schedule_enabled');
 const scheduleFrequency = document.getElementById('schedule_frequency');
 const statusEl = document.getElementById('status');
+const productChangeNote = document.getElementById('product-change-note');
+const productDependentFields = [
+  'customer', 'value_proposition', 'proof_points', 'keywords', 'job_keywords',
+  'funding_keywords', 'jobs_query', 'g2b_keywords', 'exclude_keywords',
+  'score_industry_high', 'score_stack_high', 'score_hiring_high',
+];
+let sampleProduct = '';
+const editedProductFields = new Set();
+const presetValues = new Map();
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const bool = name => Boolean(form.elements[name]?.checked);
@@ -731,12 +742,16 @@ presetGrid.innerHTML = PRESETS.map(p =>
   `<span class="preset-tag">${esc(p.tag)}</span></button>`
 ).join('');
 
+function markPreset(id) {
+  presetInput.value = id;
+  presetGrid.querySelectorAll('.preset-card').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.preset === id);
+  });
+}
+
 function applyPreset(id, overwriteFields = true) {
   const p = PRESETS.find(x => x.id === id) || PRESETS[0];
-  presetInput.value = p.id;
-  presetGrid.querySelectorAll('.preset-card').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.preset === p.id);
-  });
+  markPreset(p.id);
   if (!overwriteFields || p.id === 'custom') { updateAll(); return; }
   scenario.value = p.scenario;
   form.elements.campaign_name.value = `${p.name} 아웃바운드 캠페인`;
@@ -761,10 +776,27 @@ function applyPreset(id, overwriteFields = true) {
   form.querySelectorAll('[name="jobs_providers"]').forEach(cb => {
     cb.checked = p.boards.includes(cb.value);
   });
-  if (p.scenario === 'tender_watch') {
-    form.elements.g2b_keywords.value = p.keywords.split(',')[0].trim();
+  form.elements.g2b_keywords.value = p.scenario === 'tender_watch' ? p.keywords.split(',')[0].trim() : '';
+  sampleProduct = form.elements.product.value.trim();
+  editedProductFields.clear();
+  presetValues.clear();
+  for (const name of productDependentFields) {
+    presetValues.set(name, form.elements[name].value);
   }
+  productChangeNote.hidden = true;
   updateAll();
+}
+
+function discardProductExamples() {
+  const product = form.elements.product.value.trim();
+  if (!sampleProduct || product === sampleProduct) return;
+  for (const [name, example] of presetValues) {
+    const field = form.elements[name];
+    if (!editedProductFields.has(name) && field.value === example) field.value = '';
+  }
+  sampleProduct = '';
+  markPreset('custom');
+  productChangeNote.hidden = Boolean(form.elements.customer.value.trim());
 }
 
 presetGrid.addEventListener('click', e => {
@@ -828,6 +860,14 @@ document.getElementById('import-file').addEventListener('change', async e => {
       if (sp.tech_stack_tiers?.high) form.elements.score_stack_high.value = sp.tech_stack_tiers.high.join(', ');
       if (sp.hiring_tiers?.high) form.elements.score_hiring_high.value = sp.hiring_tiers.high.join(', ');
     }
+    for (const name of productDependentFields) {
+      if (Object.hasOwn(data, name) || (name.startsWith('score_') && data.scoring_profile)) {
+        editedProductFields.add(name);
+      }
+    }
+    discardProductExamples();
+    if (data.sales_preset) markPreset(PRESETS.some(p => p.id === data.sales_preset) ? data.sales_preset : 'custom');
+    productChangeNote.hidden = true;
     updateAll();
     statusEl.textContent = `기존 설정을 불러왔습니다: ${file.name}`;
   } catch (err) {
@@ -854,11 +894,19 @@ document.getElementById('quick-analyze-btn')?.addEventListener('click', () => {
       if (score > bestScore) { bestScore = score; best = p; }
     });
     if (bestScore > 0) {
+      const edited = [...editedProductFields].map(name => [name, form.elements[name].value]);
       applyPreset(best.id, true);
+      for (const [name, text] of edited) {
+        form.elements[name].value = text;
+        editedProductFields.add(name);
+      }
       notes.push(`프리셋 추천: ${best.name}`);
     }
     const firstLine = brochure.split(/\n+/).map(x => x.trim()).find(x => x.length >= 8);
-    if (firstLine) form.elements.product.value = firstLine.slice(0, 180);
+    if (firstLine) {
+      form.elements.product.value = firstLine.slice(0, 180);
+      discardProductExamples();
+    }
     const knownStacks = ['AWS','GCP','Azure','Kubernetes','Snowflake','BigQuery','Databricks','Salesforce','HubSpot','SAP','MES','ERP','PLC','Shopify','Cafe24','GA4','Braze','Greeting','Slack','Notion','Python','Java','Spring','CSAP'];
     const foundStacks = knownStacks.filter(s => new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`, 'i').test(brochure));
     if (foundStacks.length) {
@@ -1203,7 +1251,11 @@ function download(data) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-form.addEventListener('input', updateAll);
+form.addEventListener('input', e => {
+  if (e.target.name === 'product') discardProductExamples();
+  if (productDependentFields.includes(e.target.name)) editedProductFields.add(e.target.name);
+  updateAll();
+});
 form.addEventListener('change', updateAll);
 form.addEventListener('submit', e => {
   e.preventDefault();

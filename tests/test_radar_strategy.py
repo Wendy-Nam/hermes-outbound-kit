@@ -29,6 +29,15 @@ def args(**changes):
 
 
 class TestProductStrategy(unittest.TestCase):
+    def test_search_task_in_minutes_without_notice_label(self):
+        plan = deepcopy(PLAN)
+        plan["channels"].append(dict(plan["channels"][0], id="open", terms=["수면청소선 공고"]))
+        with patch("radar_strategy._api", return_value={"message": {"content": json.dumps(plan)}}):
+            chosen = rs.generate((1, "model"), PRODUCT)
+        for channel in chosen["channels"]:
+            self.assertEqual(channel["terms"][0], "수면청소선")
+            self.assertLessEqual(len(channel["terms"]), 3)
+
     def test_model_first_even_if_static_terms_match(self):
         product = dict(PRODUCT, product="공공기관 AI 영상 인식 수면 청소선")
         with patch("radar_strategy.local_runtime", return_value=nullcontext((1, "test"))), \

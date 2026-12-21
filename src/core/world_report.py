@@ -123,9 +123,10 @@ def _record(row, as_of, review):
     pending = ' <span class="tag pending">판단 대기</span>' if review == "pending" else ""
     source = _source(row.get("evidence_url")) or '<span class="meta">표시 가능한 원문 링크 없음</span>'
     role = ROLE.get(row.get("role"), "역할 미확인")
+    role_tag = f'<span class="tag">{_text(role)}</span>' if role != decision else ""
     return f"""<article class="record {state}">
       <div class="tags"><span class="tag">{_text(_market(row.get("country")))}</span>
-        <span class="tag">{_text(role)}</span>
+        {role_tag}
         <span class="tag {state}">{_text(decision)}</span>{pending}</div>
       <h4>{_text(row.get("company") or "이름 비공개")}</h4>
       <p>{_text(row.get("title"))}</p>

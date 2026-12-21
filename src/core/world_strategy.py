@@ -116,7 +116,17 @@ def generate(runtime, profile, restriction=(), retry=""):
             proposal = infer(runtime, prompt, SCHEMA)
             if isinstance(proposal, dict) and proposal.get("channels") and "question" in proposal:
                 proposal["question"] = ""
-            return validate(proposal, restriction)
+            plan = validate(proposal, restriction)
+            # Project descriptions often name the task without the product category.
+            for channel in plan["channels"]:
+                if channel["id"] != "cases":
+                    continue
+                terms = channel["terms"]
+                for term in terms[:]:
+                    core = re.sub(r" +(equipment|systems?|solutions?|devices?|tools?|software|services?|sensors?)$", "", term, flags=re.I)
+                    if len(terms) < 3 and len(core.split()) >= 2 and core not in terms:
+                        terms.append(core)
+            return validate(plan, restriction)
         except ValueError as exc:
             if i:
                 raise

@@ -17,6 +17,8 @@ files = [
     'outbound.py',
     'wizard.html',
     'setup.example.json',
+    'Find.command',
+    'Find.bat',
     '시작하기.command',
     '시작하기.bat',
 ]

@@ -10,6 +10,8 @@
 
 ## 2. 사용할 방법 고르기
 
+**국내·해외 보고서부터 만들려면** [README의 첫 조사](../README.md#first)를 따라 하세요. AI 에이전트를 사용하거나, 로컬 모델을 설치한 뒤 `Find.command` 또는 `Find.bat`을 열면 됩니다. `setup.json`이 있으면 입력한 제품을 사용하고, 없으면 실행 창에서 제품을 묻습니다. 새 제품이라면 설정 파일만 교체하세요. 3번의 Hermes 설치는 채팅과 영업 관리 기능을 함께 쓰려는 분을 위한 선택 단계입니다.
+
 | 지금 상황 | 시작할 곳 |
 |---|---|
 | 파일을 읽고 명령을 실행하는 AI 에이전트가 이미 있어요 | Python 확인 후 [4번](#ask)으로 이동합니다. 에이전트에서 키트 폴더를 엽니다. |
@@ -51,10 +53,10 @@ python3 outbound.py start --offline --no-launch
 
 ### 실제 대화 연결하기
 
-앞 단계에서 선택한 터미널 방식으로 진행합니다. 첫 명령은 인터넷을 통해 필요한 엔진을 준비합니다. 두 번째 명령에서 모델과 인증 방법을 선택합니다. 모델에 따라 로그인이나 이용료가 필요할 수 있습니다.
+앞 단계에서 선택한 터미널 방식으로 진행합니다. 첫 명령은 인터넷을 통해 필요한 엔진을 준비합니다. 첫 다운로드와 설치는 몇 분 이상 걸릴 수 있습니다. 두 번째 명령에서 모델과 인증 방법을 선택합니다. 모델에 따라 로그인이나 이용료가 필요할 수 있습니다.
 
 ```sh
-python3 outbound.py start --no-launch
+python3 outbound.py installer run --step engine --config setup.json
 python3 outbound.py kit model
 python3 outbound.py kit chat
 ```
@@ -82,6 +84,8 @@ python3 outbound.py kit chat
 
 <a id="cli"></a>
 ## 5. 터미널에서 직접 실행하기
+
+로컬 Ollama 대화 모델이 있으면 `python3 outbound.py find`로 국내와 해외를 한 번에 조사합니다. 키트 폴더의 `output` 아래에 실행별 폴더를 만들고 `index.html`을 엽니다. 별도 제품을 한 번만 조사하려면 `python3 outbound.py find --product "제품과 사용 현장"`을 쓰세요. 자동으로 브라우저를 열지 않으려면 `--no-open`을 붙입니다.
 
 아래 명령은 각각 독립적으로 실행할 수 있습니다. `--html` 뒤의 파일을 키트 폴더에서 열면 됩니다. 같은 이름을 다시 쓰면 보고서가 갱신됩니다.
 

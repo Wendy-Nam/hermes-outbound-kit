@@ -33,6 +33,7 @@ if str(ROOT) not in sys.path:
 import src  # noqa: E402,F401  (registers src/* layers on sys.path)
 
 COMMANDS: dict[str, tuple[str, list[str], str]] = {
+    "find": ("find_opportunities", [], "제품 하나로 국내·해외 동시 조사와 보고서 열기"),
     "start": ("start", [], "대화형 초기 설정 및 실행 (--offline 지원)"),
     "setup": ("installer", ["setup"], "전체 설치·샘플·볼트 자동 실행 (--offline 지원)"),
     "installer": ("installer", [], "단계별 설치 실행기 (plan/setup/resume/run/status/diagnose)"),
