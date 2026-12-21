@@ -1,4 +1,6 @@
-# Obsidian 단계별 아웃바운드 볼트
+# Obsidian 영업 노트 설정
+
+[영업 관리로 돌아가기](README.md#manage) · [폴더 열기](#open)
 
 이 기능은 Obsidian의 기본 Markdown 링크만 사용합니다. Dataview 등 community plugin은 필요하지
 않으며 Obsidian GUI를 자동 설치하지 않습니다. `python3 outbound.py vault`는 노트와 실행 receipt를 만들 뿐,
@@ -78,6 +80,8 @@ python3 outbound.py vault run \
 `failed`, `invalid_response`도 오류를 보존하고 Account/Draft를 만들지 않습니다. `company`가 null인
 레코드는 회사 식별 단계에서 멈추며, 후보명을 사람이 확인한 새 source envelope이 필요합니다.
 
+<a id="open"></a>
+
 ## 4. Obsidian에서 열기
 
 - macOS: Obsidian을 공식 사이트에서 설치한 뒤 **Open folder as vault**로 위 폴더를 선택합니다.
@@ -125,5 +129,4 @@ approved_draft_hash: "Draft 노트의 draft_content_hash"
 
 `account-crm`, `signal-outreach-draft` 스킬은 같은 볼트의 `GTM/` 폴더에 계정·초안·파이프라인 노트를 씁니다.
 계정 노트의 `status` 속성과 `## 사람 메모`, 초안 노트의 `review` 속성은 사람이 Obsidian에서 바꾸며,
-다시 채점해도 유지됩니다. 자세한 위치는 [포함된 스킬](SKILLS.md)을 보세요.
-
+다시 채점해도 유지됩니다. 자세한 위치는 [포함된 스킬](reference/SKILLS.md)을 보세요.

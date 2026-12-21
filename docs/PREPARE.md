@@ -32,7 +32,7 @@ Python이 없는 새 컴퓨터는 [Python 3.11 이상](https://www.python.org/do
 
 내 파일을 쓴다면 CSV 또는 JSON 파일 경로를 준비하세요. `채용 신호 + 실시간`을 고르면 회사 공개
 채용 페이지가 Greenhouse, Lever, Ashby 중 무엇인지와 게시판 식별자가 필요합니다. 로그인·CAPTCHA·
-유료 장벽을 우회하지 않습니다. 채용·투자 등 시나리오별 지원 범위는 [실행 방법](WORKFLOWS.md)을 참고하세요. [해외 제품별 조사](WORLD.md)는 파일 없이 제품 설명으로 시작할 수 있습니다.
+유료 장벽을 우회하지 않습니다. 채용·투자 등 시나리오별 지원 범위는 [실행 방법](MANUAL.md#files)을 참고하세요. [해외 제품별 조사](WORLD.md)는 파일 없이 제품 설명으로 시작할 수 있습니다.
 
 ## 3. 선택 기능은 필요한 사람만 준비하기
 
@@ -57,12 +57,22 @@ Developer Portal의 앱/봇, Message Content Intent, 초대한 서버와 본인 
 
 이 키트는 순정 Hermes 단독 환경에서 동작하며, OMH(oh-my-hermes)나 OmniRoute에 의존하지 않습니다. 이미 별도로 OMH나 OmniRoute를 쓰는 Hermes 환경에서도 기존 구성을 건드리지 않고 함께 사용할 수 있습니다.
 
-## 4. 설치 폴더
+## 4. 서버에서 계속 실행하려면
 
-- Mac/Linux: `~/.hermes-outbound`
-- Windows: `%LOCALAPPDATA%\hermes-outbound`
+키트를 서버의 사용자 소유 디렉터리에 복사합니다. [설치와 모델 연결](START.md#hermes-install)을
+같은 사용자와 같은 --home으로 실행한 뒤 gateway를 foreground로 시작합니다.
+Telegram, Discord 둘 다 선택했다면 각각 본인 메시지에 응답하는지 확인합니다.
+토큰 확인 API 성공만으로 메시지 왕복 성공을 주장하지 않습니다.
 
-결과 폴더의 기본 예시는 `~/hermes-outbound-results`입니다. 기존 파일은 자동으로 덮어쓰지 않습니다.
+장기 실행은 설치된 버전의 `hermes gateway --help`와 `hermes gateway install --help`로
+공식 서비스 설치 지원을 확인합니다. HERMES_HOME을 키트 전용 설치 경로로 설정한 상태에서
+공식 서비스 설치를 진행하고, 서비스 정의가 그 경로를 사용하며 기존 Hermes 서비스를
+대체하지 않는지 확인합니다. 충돌하면 설치를 멈추고 별도 서비스 이름을 사용합니다.
+이 템플릿은 시스템 서비스나 재부팅 정책을 자동 변경하지 않습니다.
+
+서비스를 시작하고 실제 대화와 로그를 확인한 뒤 중지, 재시작, 재부팅 복구를 차례로 확인하세요.
+장기 자동화/크론은 수동 작업 1회 성공 이후 별도로 등록합니다.
+desktop에서는 종료·절전 중 실행되지 않습니다.
 
 ## 5. 시작하기
 

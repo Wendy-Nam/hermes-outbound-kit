@@ -303,7 +303,7 @@ Current outbound references:
   orchestration.
 - `services.py` and `docs/SERVICES.md` — selected-service authentication discovery and staged
   non-secret runtime requirements.
-- `vault_flow.py`, `docs/PREPARE.md`, `docs/SERVER.md` and
+- `vault_flow.py`, `docs/PREPARE.md` and
   `agent-skill/hermes-outbound-setup/SKILL.md` — current separately documented/manual paths.
 
 This audit deliberately treats donor behavior as evidence, not as a specification to copy.

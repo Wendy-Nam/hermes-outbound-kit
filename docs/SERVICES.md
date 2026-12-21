@@ -1,6 +1,6 @@
 # 기능별 준비물과 API 키
 
-[프로젝트 소개](../README.md) · [사용 가이드 목차](README.md) · [첫 조사](START.md#ask) · [키 등록 방법](#keys)
+[프로젝트 소개](../README.md) · [사용법](README.md) · [첫 조사](START.md#ask) · [추가 도구와 연동](#tools) · [키 등록 방법](#keys)
 
 **처음 조사할 때는 별도 API 키가 필요 없습니다.** 지금 쓰는 AI에서 제품과 고객을 설명하면 공개 자료를 찾아볼 수 있습니다. 아래 표에서 추가로 하고 싶은 일만 고르세요. 사용 중인 AI와 선택한 외부 서비스의 요금과 이용 한도가 적용됩니다.
 
@@ -16,11 +16,23 @@
 | 미팅 녹음 파일을 글로 바꾸기 | `GROQ_API_KEY`를 등록합니다. 예를 들어 Plaud에서 받은 녹음 파일을 글로 바꿀 수 있습니다. 회의 메모를 직접 넣어 정리할 때는 키가 필요 없습니다. [Groq 키 발급](https://console.groq.com/keys) |
 | 영업 보드를 화면으로 보기 | Obsidian을 설치합니다. 저장된 노트 파일은 텍스트 편집기로도 읽을 수 있습니다. [영업 보드 사용법](OBSIDIAN.md) |
 
+<a id="tools"></a>
+
+## 추가 도구와 연동
+
+| 기능 | 사용할 도구 또는 키 |
+|---|---|
+| 화면이 비어 보이는 웹페이지 읽기 | 로컬 Crawl4AI·Playwright, Crawl4AI 서버 주소 `CRAWL4AI_BASE_URL` 또는 `FIRECRAWL_API_KEY` |
+| 이미지 인식 대안 | `OPENAI_API_KEY` 또는 `OPENROUTER_API_KEY` |
+| 대량 후보 채점·초안 검수 보조 | Jev의 `TYPESAFE_API_KEY`. 키가 없으면 기본 규칙으로 검사합니다. |
+| 허용된 공개 사이트용 프록시 | `WEBSHARE_API_KEY`. 로그인·CAPTCHA 우회는 금지합니다. |
+| 외부 앱 연결 | `COMPOSIO_CONSUMER_KEY`. 앱에서 필요한 권한만 연결합니다. |
+
 <a id="keys"></a>
 
 ## 키 등록하기
 
-1. 위 표에서 필요한 서비스에 접속해 키나 토큰을 발급받습니다.
+1. 위의 두 표에서 필요한 키 이름을 확인한 뒤 해당 서비스에서 키나 토큰을 발급받습니다.
 2. `outbound.py`가 보이는 키트 폴더에서 터미널을 엽니다. [터미널 여는 방법](START.md#python-확인)
 3. 아래 명령의 마지막 단어를 표에 나온 키 이름으로 바꿔 실행합니다. 나라장터 키를 등록할 때는 그대로 입력하세요. Windows에서는 `python3` 대신 `py -3`을 씁니다.
 
@@ -45,21 +57,7 @@
 python3 outbound.py env unset --key APIFY_TOKEN
 ```
 
-<details>
-<summary>추가 도구와 연동</summary>
-
-| 기능 | 사용할 도구 또는 키 |
-|---|---|
-| 화면이 비어 보이는 웹페이지 읽기 | 로컬 Crawl4AI·Playwright, Crawl4AI 서버 주소 `CRAWL4AI_BASE_URL` 또는 `FIRECRAWL_API_KEY` |
-| 이미지 인식 대안 | `OPENAI_API_KEY` 또는 `OPENROUTER_API_KEY` |
-| 대량 후보 채점·초안 검수 보조 | Jev의 `TYPESAFE_API_KEY`. 키가 없으면 기본 규칙으로 검사합니다. |
-| 허용된 공개 사이트용 프록시 | `WEBSHARE_API_KEY`. 로그인·CAPTCHA 우회는 금지합니다. |
-| 외부 앱 연결 | `COMPOSIO_CONSUMER_KEY`. 앱에서 필요한 권한만 연결합니다. |
-
-</details>
-
-<details>
-<summary>기존 설치에서 서비스 설정을 확인하는 명령</summary>
+## 기존 설치에서 서비스 설정을 확인하는 명령
 
 아래 명령은 `setup.json`의 `services`에서 선택한 서비스만 대상으로 합니다. `--home`에는 사용 중인 설치 폴더를 지정하세요. 아래는 macOS·Linux 기본 위치 예시입니다. Windows 기본 위치는 PowerShell에서 `--home "$env:LOCALAPPDATA\hermes-outbound"`로 지정합니다.
 
@@ -72,4 +70,12 @@ python3 outbound.py env unset --key APIFY_TOKEN
 
 새 키의 인증 확인에서 `auth_valid: true`가 나오면 서비스가 인증 요청을 받아들였다는 뜻입니다. 실제 녹음 전사나 유료 Apify 수집은 원하는 작업을 따로 실행합니다. 발송은 직접 합니다.
 
-</details>
+### Jev로 대량 검수하기
+
+[키 등록 방법](#keys)에 따라 `TYPESAFE_API_KEY`를 등록하세요. 기존에 `JEV_API_KEY`를 등록했다면 그대로 사용할 수 있습니다. `setup.json`에서 `"jev_enabled": true`로 설정합니다. 초안도 검사하려면 `"jev_qa_drafts": true`를 추가하세요.
+
+```sh
+python3 outbound.py jev probe --home ~/.hermes-outbound
+```
+
+Windows에서는 위의 설치 경로를 본인의 경로로 바꾸세요. 키가 없거나 연결에 실패하면 기본 규칙으로 검사합니다.
