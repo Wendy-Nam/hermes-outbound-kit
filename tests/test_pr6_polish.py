@@ -175,6 +175,41 @@ class TestPublicDataLensAndLiveMarketIntel(unittest.TestCase):
         with self.assertRaises(public_data_lens.PublicDataLensError):
             public_data_lens.search_datasets("고객 연락처 test@example.com 조회")
 
+    def test_lens_direct_calls_use_current_mcp_arguments(self):
+        sample = {"data": {"items": [
+            {"title": "공장등록 현황", "orgName": "연천군"}, {"title": "휴게소 현황", "orgName": "도로공사"},
+        ], "totalEstimate": 300, "hasMore": True}}
+        response = {"status": "ok", "payload": {"result": json.dumps(sample)}}
+        with mock.patch.object(public_data_lens, "call_lens_tool", return_value=response) as call:
+            public_data_lens.search_datasets("체육시설", limit=3)
+            call.assert_called_once_with("search_datasets", {"query": "체육시설", "pageSize": 3}, opener=None)
+        with mock.patch.object(public_data_lens, "call_lens_tool", return_value=response) as call:
+            public_data_lens.get_dataset("15098723", view="source")
+            call.assert_called_once_with("get_dataset", {"recordId": "15098723", "view": "source"}, opener=None)
+        with mock.patch.object(public_data_lens, "call_lens_tool", return_value=response) as call:
+            result = public_data_lens.search_by_columns(["회사명", "업종"], query="연천군", limit=3)
+            call.assert_called_once_with("search_by_columns", {"columnKeywords": ["회사명", "업종"], "pageSize": 3}, opener=None)
+        self.assertEqual(result["query_filter"]["fetched"], 2)
+        self.assertEqual(result["query_filter"]["matched"], 1)
+        data = json.loads(result["payload"]["result"])["data"]
+        self.assertEqual(data["items"], sample["data"]["items"][:1])
+        self.assertEqual(data["totalEstimate"], 300)
+
+    def test_lens_mcp_tool_failure_is_not_a_success(self):
+        samples = [
+            {"isError": True, "content": [{"type": "text", "text": "validation failed"}]},
+            {"isError": False, "content": [{"type": "text", "text": "Error executing tool search_by_columns: field required"}]},
+            {"structuredContent": {"result": '{"error":{"code":"NOT_FOUND"}}'}},
+        ]
+        for result in samples:
+            with (
+                self.subTest(result=result),
+                mock.patch.object(public_data_lens, "_init_mcp_session", return_value=(None, "2025-03-26")),
+                mock.patch.object(public_data_lens, "_post", return_value=({"result": result}, None)),
+                self.assertRaisesRegex(public_data_lens.PublicDataLensError, "도구 오류"),
+            ):
+                public_data_lens.search_by_columns(["회사명"])
+
     def test_market_intel_live_rss_web_and_stateful_diff(self):
         rss_xml = (
             '<?xml version="1.0" encoding="UTF-8"?>'

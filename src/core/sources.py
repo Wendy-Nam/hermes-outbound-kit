@@ -15,6 +15,7 @@ Modularized into dedicated adapter files for maintainability:
 """
 import argparse
 import json
+import re
 from typing import Any
 
 from sources_common import (  # noqa: F401

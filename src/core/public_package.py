@@ -24,6 +24,13 @@ TITLE_LINE = re.compile(
     LABEL_PREFIX + r"(?:입\s*찰\s*건\s*명|건\s*명|(?:공\s*사|물\s*품|용\s*역|사\s*업|공\s*고)\s*명)"
     r"\s*[:：][ \t]*(\S[^\n\r]{1,239})$", re.MULTILINE,
 )
+TITLE_TABLE = re.compile(
+    r"^[ \t]*건[ \t]*명[ \t]{2,}(?:구매개요|물품개요|규격및수량|수량)[ \t]{2,}"
+    r"납[ \t]*품[ \t]*기[ \t]*한[ \t]{2,}금[ \t]*액[ \t]*\(원\)[ \t]*$"
+)
+TABLE_AMOUNT = re.compile(r"([0-9]{1,3}(?:,[0-9]{3}){1,4}|[0-9]{1,15})")
+PERIOD_DATE = DATE.replace(r"\s", r"[ \t]") + r"(?:[ \t]*\([월화수목금토일]\))?"
+PERIOD_SEPARATOR = r"[ \t]*[~∼～][ \t]*"
 REGION = (
     r"(?:서울특별시|(?:부산|대구|인천|광주|대전|울산)광역시|경기도|"
     r"(?:강원|전북|제주)특별자치도|(?:강원|충청북|충청남|전라북|전라남|경상북|경상남)도)"
@@ -78,6 +85,91 @@ def _related_title(title: str, project: str) -> bool:
     return not suffix or suffix.startswith(("관급자재", "설계용역", "감리용역"))
 
 
+def _table_headers(text: str, pattern: re.Pattern) -> list[tuple[list[str], int]]:
+    # A table never borrows rows from another PDF page.
+    pages = [page.splitlines() for page in text.split("\f")]
+    return [(lines, index) for lines in pages for index, line in enumerate(lines)
+            if pattern.fullmatch(line)]
+
+
+def _table_title_and_amount(text: str) -> tuple[str, str, tuple[str, int]]:
+    """Read only a single procurement table with explicit title and won columns."""
+    headers = _table_headers(text, TITLE_TABLE)
+    if len(headers) != 1:
+        raise ValueError("공고문에서 표의 입찰 건명과 금액 열을 확인하지 못했습니다.")
+    lines, index = headers[0]
+    title_rows = []
+    amounts: dict[str, str] = {}
+    for line in lines[index + 1:index + 11]:
+        if not line.strip():
+            break
+        if not line.startswith((" ", "\t")):
+            raise ValueError("공고문에서 입찰 건명 표의 끝을 확인하지 못했습니다.")
+        cells = re.split(r"[ \t]{2,}", line.strip())
+        # pdftotext lays a centered amount cell out on its own line, or beside
+        # the title, purchase detail and delivery deadline of this same row.
+        if len(cells) in (2, 5) and _compact(cells[-2]) in {"기초금액", "추정금액", "추정가격", "부가세"}:
+            label, value = _compact(cells[-2]), cells[-1]
+            if label in amounts or not TABLE_AMOUNT.fullmatch(value):
+                raise ValueError("공고문 금액 표의 단위 또는 값을 확인하세요.")
+            amounts[label] = value
+            cells = cells[:-2]
+        if len(cells) == 3:
+            title_rows.append(cells[0])
+        elif cells:
+            raise ValueError("공고문에서 입찰 건명과 상세 항목을 구분하지 못했습니다.")
+    else:
+        raise ValueError("공고문에서 입찰 건명 표의 끝을 확인하지 못했습니다.")
+    if not 1 <= len(title_rows) <= 3:
+        raise ValueError("공고문에서 입찰 건명을 한 건으로 확인하지 못했습니다.")
+    for label in ("기초금액", "추정금액", "추정가격"):
+        value = amounts.get(label)
+        if value is None:
+            continue
+        amount = int(value.replace(",", ""))
+        if amount > 0:
+            return " ".join(title_rows), "\n".join(lines[:index]), (f"{label} {value}원", amount)
+        break
+    raise ValueError("공고문에서 해당 발주의 금액을 확인하지 못했습니다.")
+
+
+def _table_dates(text: str) -> tuple[date, datetime]:
+    timing_header = re.compile(r"[ \t]*[0-9]{1,2}[.)][ \t]*(?:입찰서|견적서)\s*제출[^\n]*")
+    headers = _table_headers(text, timing_header)
+    if len(headers) != 1:
+        raise ValueError("공고문에서 입찰서 제출 표를 한 건으로 확인하지 못했습니다.")
+    lines, index = headers[0]
+    rows = []
+    for line in lines[index + 1:index + 12]:
+        line = line.strip()
+        if re.match(r"[0-9]{1,2}[.)]", line) or (rows and not line):
+            break
+        if line:
+            rows.append(line)
+    schedule = "\n".join(rows)
+    posting = re.findall(
+        r"^공[ \t]*고[ \t]*기[ \t]*간[ \t]{2,}" + PERIOD_DATE + PERIOD_SEPARATOR + PERIOD_DATE + r"[ \t]*$",
+        schedule, re.MULTILINE,
+    )
+    bidding = re.findall(
+        r"^(?:입찰서|견적서)[ \t]*제출(?:[ \t]*\(투찰기간\)|[ \t]*기간)[ \t]{2,}"
+        + PERIOD_DATE + TIME + PERIOD_SEPARATOR + PERIOD_DATE + TIME + r"[ \t]*$",
+        schedule, re.MULTILINE,
+    )
+    if len(posting) != 1 or len(bidding) != 1:
+        raise ValueError("공고문에서 공고 기간과 제출 마감 시각을 확인하지 못했습니다.")
+    try:
+        post_start = date(*map(int, posting[0][:3]))
+        post_end = date(*map(int, posting[0][3:]))
+        bid_start = datetime(*map(int, bidding[0][:5]))
+        bid_end = datetime(*map(int, bidding[0][5:]))
+    except ValueError:
+        raise ValueError("공고문 날짜가 올바르지 않습니다.") from None
+    if not post_start <= bid_start.date() <= bid_end.date() <= post_end or bid_end < bid_start:
+        raise ValueError("공고 기간과 입찰서 제출 기간이 맞지 않습니다.")
+    return post_start, bid_end
+
+
 def _posting_date(heading: str) -> date:
     standalone = re.search(r"^[ \t]*" + DATE + r"[ \t]*$", heading, re.MULTILINE)
     if standalone is None:
@@ -129,18 +221,26 @@ def related_notice(url: str, agency: str, project: str, year: int, as_of: date) 
     if not data.startswith(b"%PDF-"):
         raise ValueError("나라장터 공고 첨부파일이 PDF 형식이 아닙니다.")
     text = unicodedata.normalize("NFKC", _extract_pdf(data))
-    first_pages = "\n".join(text.split("\f")[:2])
-    title = TITLE_LINE.search(first_pages)
-    if title is None or not _related_title(title[1], project):
+    first_pages = "\f".join(text.split("\f")[:2])
+    plain_pages = first_pages.replace("\f", "\n")
+    title_line = TITLE_LINE.search(plain_pages)
+    if title_line is None:
+        title, heading, (amount_quote, amount) = _table_title_and_amount(first_pages)
+    else:
+        title = title_line[1]
+        heading = plain_pages[:title_line.start()]
+    if not _related_title(title, project):
         raise ValueError("공고문 입찰 건명이 해당 사업과 일치하지 않습니다.")
-    heading = first_pages[:title.start()]
     if not _issuer_matches(heading, agency):
         raise ValueError("공고문 발행 기관이 조사 대상 기관과 일치하지 않습니다.")
-    posted = _posting_date(heading)
+    if title_line is None:
+        posted, deadline = _table_dates(first_pages)
+    else:
+        posted = _posting_date(heading)
+        amount_quote, amount = _package_amount(plain_pages)
+        deadline = _submission_deadline(plain_pages)
     if posted.year != year or posted > as_of:
         raise ValueError("공고일이 조사 대상 연도 또는 검토 기준일과 일치하지 않습니다.")
-    amount_quote, amount = _package_amount(first_pages)
-    deadline = _submission_deadline(first_pages)
     if deadline.date() < posted:
         raise ValueError("공고일보다 제출 마감일이 빠릅니다.")
     if deadline.date() < as_of:
@@ -154,7 +254,7 @@ def related_notice(url: str, agency: str, project: str, year: int, as_of: date) 
         "source": source,
         "status": status,
         "note": f"제출 마감 {deadline_text} (한국 시간). 이 금액은 관련 발주 한 건의 금액입니다. 최신 정정·취소 여부는 나라장터에서 확인하세요.",
-        "quotes": ["건명 " + " ".join(title[1].split()), amount_quote],
+        "quotes": ["건명 " + " ".join(title.split()), amount_quote],
         "amount_won": amount,
         "deadline": deadline_text,
     }

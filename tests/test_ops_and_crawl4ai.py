@@ -61,6 +61,21 @@ class _RoutingOpener:
         raise AssertionError(f"Unexpected URL: {url}")
 
 
+class TestBotTokenCheck(unittest.TestCase):
+    def test_discord_sends_required_bot_user_agent(self):
+        opener = mock.Mock()
+        opener.open.return_value = _MockResponse(b'{"bot": true}')
+        with mock.patch.object(kit.urllib.request, "build_opener", return_value=opener):
+            kit.check_token("discord", "test.bot.token")
+
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bot test.bot.token")
+        self.assertEqual(
+            request.get_header("User-agent"),
+            "DiscordBot (https://github.com/Wendy-Nam/hermes-outbound-kit, 0.1)",
+        )
+
+
 class TestCrawl4AIFirstWaterfall(unittest.TestCase):
     def test_crawl4ai_http_takes_priority_without_firecrawl_key(self):
         spa_html = b'<html><body><div id="root"></div><script src="/app.js"></script></body></html>'

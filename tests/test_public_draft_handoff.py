@@ -43,6 +43,23 @@ class PublicDraftTest(unittest.TestCase):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 draft_inputs.public_report_rows(report, "plan", TODAY)
 
+    def test_open_bids_ask_about_published_requirements(self):
+        open_bid = deepcopy(REPORT)
+        open_bid["action"] = "입찰 요건 검토"
+        open_bid["docs"]["g2b"]["records"] = [
+            {"stage": "bid_notice", "status": "open", "expected_period": "2026-12-24"},
+        ]
+        notice_pdf = deepcopy(REPORT)
+        notice_pdf["docs"]["g2b"]["package"] = {
+            "status": "관련 공고 제출 예정", "deadline": "2026-12-24 10:00",
+        }
+        for report in (open_bid, notice_pdf):
+            question = draft_inputs.public_report_rows(report, "plan", TODAY)[0]["question"]
+            self.assertIn("공고에 나온 규격과 납품 조건", question)
+            self.assertNotIn("별도 발주 계획", question)
+        expired = draft_inputs.public_report_rows(notice_pdf, "plan", date(2026, 12, 25))[0]
+        self.assertIn("별도 발주 계획", expired["question"])
+
     def test_demo_and_expired_project_are_rejected(self):
         for overrides in ({"demo": True}, {"action": "마감·취소"}, {"action": "신규 구매 제외"}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
@@ -55,7 +72,8 @@ class PublicDraftTest(unittest.TestCase):
             draft_inputs.public_report_rows(report, "plan", TODAY)
 
     def test_cli_requires_explicit_source_and_keeps_amount_out_of_draft(self):
-        config = dict(product="체육센터 입장 키오스크", sender_company="입장온", sender_name="김가람")
+        config = dict(product="체육센터 입장 키오스크", sender_company="입장온", sender_name="김가람",
+                      sender_cta="소개 자료를 보내드릴까요?")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp).resolve()
             source, profile = folder / "public.json", folder / "setup.json"
@@ -74,6 +92,9 @@ class PublicDraftTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             item = json.loads((folder / "draft.json").read_text(encoding="utf-8"))[0]
             self.assertIn("업무계획서에서 ‘누리 체육센터 건립’ 관련 내용을 확인했습니다.", item["body"])
+            for channel in ("body", "dm"):
+                self.assertIn("어느 부서에서 맡는지, 별도 발주 계획이 있는지", item[channel])
+                self.assertNotIn("소개 자료를 보내드릴까요?", item[channel])
             self.assertNotIn("100억", item["body"])
             self.assertNotIn("100억", item["dm"])
             self.assertTrue(item["qa"]["passed"])

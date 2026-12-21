@@ -3,6 +3,7 @@ Firecrawl JS rendering fallback, and image JD / brochure OCR/Vision extraction.
 """
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -97,6 +98,73 @@ class TestStructureAndIndependence(unittest.TestCase):
         self.assertIn("src/core/web_extract.py", rels)
         self.assertIn("scripts/build_bundle.py", rels)
         self.assertFalse(any("omh_setup" in r or "omniroute_setup" in r for r in rels))
+
+
+class TestOptionalServiceStatus(unittest.TestCase):
+    def test_no_selection_explains_status_and_connect_without_writes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve() / "kit-home"
+            for action in ("status", "connect"):
+                with self.subTest(action=action):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        code = services.main([
+                            action, "--config", str(ROOT / "setup.example.json"), "--home", str(home),
+                        ])
+                    self.assertEqual(code, 0)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("선택한 서비스가 없습니다", stderr.getvalue())
+                    self.assertFalse(home.exists())
+
+            self.assertEqual(services.connect_services({"services": []}, home), [])
+            self.assertFalse(home.exists())
+
+    def test_blank_credentials_are_not_reported_or_overwritten(self):
+        data = {"services": ["groq"]}
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            key = "GROQ_API_KEY"
+            env_file = home / ".env"
+            values = ("", "  ", '""', "'  '")
+            for blank in values:
+                with self.subTest(environment=blank), mock.patch.dict(os.environ, {key: blank}):
+                    self.assertFalse(services.service_status(data, home)[0]["credential_present"])
+            for blank in values:
+                with self.subTest(file_value=blank), mock.patch.dict(os.environ, {key: ""}):
+                    original = f"{key}={blank}\n"
+                    env_file.write_text(original, encoding="utf-8")
+                    self.assertFalse(services.service_status(data, home)[0]["credential_present"])
+                    prompt, prober = mock.Mock(), mock.Mock()
+                    with self.assertRaisesRegex(services.ServiceError, "빈 키"):
+                        services.connect_services(data, home, prompt=prompt, prober=prober)
+                    prompt.assert_not_called()
+                    prober.assert_not_called()
+                    with self.assertRaisesRegex(services.ServiceError, "기존 비밀값을 보존"):
+                        services.merge_env_additive(home, {key: "example-replacement"})
+                    self.assertEqual(env_file.read_text(encoding="utf-8"), original)
+
+            env_file.write_text(f"{key}=\n{key}=example-value\n", encoding="utf-8")
+            with self.assertRaisesRegex(services.ServiceError, "중복 키"):
+                services.service_status(data, home)
+
+    def test_connect_preserves_existing_key_without_claiming_authentication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            config = home / "setup.json"
+            config.write_text('{"services":["groq"]}', encoding="utf-8")
+            env_file = home / ".env"
+            original = "GROQ_API_KEY=example-existing-value\n"
+            env_file.write_text(original, encoding="utf-8")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = services.main(["connect", "--config", str(config), "--home", str(home)])
+            self.assertEqual(code, 0)
+            self.assertEqual(env_file.read_text(encoding="utf-8"), original)
+            row = json.loads(stdout.getvalue())
+            self.assertTrue(row["credential_present"])
+            self.assertIsNone(row["auth_valid"])
+            self.assertFalse(row["functional_verified"])
+            self.assertNotIn("example-existing-value", stdout.getvalue() + stderr.getvalue())
 
 
 class TestFirecrawlAndWebExtract(unittest.TestCase):

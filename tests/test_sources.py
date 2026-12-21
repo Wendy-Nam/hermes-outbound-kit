@@ -1,6 +1,7 @@
 """Unit tests for upgraded multi-board job, funding, tender, and overseas crawlers in sources.py."""
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import gzip
 import io
 import json
@@ -174,6 +175,29 @@ class TestSourcesCrawlers(unittest.TestCase):
         self.assertEqual(len(res.records), 1)
         self.assertIn("Kafka", res.records[0]["stack"])
         self.assertIn("PostgreSQL", res.records[0]["stack"])
+
+    def test_ats_cli_loads_public_board_fixture(self):
+        fixture = {"jobs": [{
+            "id": 123,
+            "title": "Support Engineer",
+            "absolute_url": "https://job-boards.greenhouse.io/example/jobs/123",
+        }]}
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "greenhouse.json"
+            path.write_text(json.dumps(fixture), encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = sources.main([
+                    "ats", "--provider", "greenhouse", "--token", "example",
+                    "--company", "Example", "--limit", "1", "--fixture", str(path),
+                    "--as-of", NOW,
+                ])
+
+        self.assertEqual(code, 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["source"], "ats:greenhouse:example")
+        self.assertEqual(result["records"][0]["url"], fixture["jobs"][0]["absolute_url"])
 
     def test_greeting_ats_normalization(self):
         html = (

@@ -124,7 +124,8 @@ def public_report_rows(report, source, today=None):
         raise ValueError("공공 조사 보고서의 기관명, 사업명, 회계연도와 검토 기준일을 확인하세요.")
     if report["action"] in {"마감·취소", "신규 구매 제외", "기존 사용 여부 확인", "공고 상태 대조", "발주 상태 확인"}:
         raise ValueError("신규 제안을 보류할 사업입니다. 최신 공고와 사업 상태를 확인하세요.")
-    bids = [row for row in report["docs"]["g2b"].get("records", [])
+    g2b = report["docs"]["g2b"]
+    bids = [row for row in g2b.get("records", [])
             if row["stage"] == "bid_notice"]
     if bids and all(row["status"] in {"closed", "cancelled"}
                     or job_deadline_passed(row.get("expected_period"), today) for row in bids):
@@ -142,10 +143,19 @@ def public_report_rows(report, source, today=None):
     project_quotes = [q for q in quotes if compact(project) in compact(q)]
     if not project_quotes:
         raise ValueError("선택한 원문의 인용문과 사업명이 일치하는지 확인하세요.")
+    package = g2b.get("package") or {}
+    question = "이 사업에서 관련 장비나 서비스를 어느 부서에서 맡는지, 별도 발주 계획이 있는지 알려 주실 수 있을까요?"
+    if (
+        report["action"] == "입찰 요건 검토"
+        or (package.get("status") in {"관련 공고 제출 예정", "관련 공고 마감 당일"}
+            and not job_deadline_passed(package.get("deadline"), today))
+    ):
+        question = "공고에 나온 규격과 납품 조건에 대해 더 확인할 사항이 있으면 어느 부서에 문의하면 될까요?"
     return [{
         "id": "public-1", "lead": agency, "signal": "public", "site": SOURCES[source][0],
         "detail": project, "evidence_url": url, "evidence_excerpt": " ".join(project_quotes[0].split()),
         "evidence_date": document.get("date") or "",
+        "question": question,
     }]
 
 

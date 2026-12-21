@@ -331,8 +331,13 @@ def check_token(channel, token):
     else:
         if not re.fullmatch(r'[A-Za-z0-9_.-]+', token):
             raise ValueError('Discord 토큰 형식이 잘못되었습니다.')
-        req = urllib.request.Request('https://discord.com/api/v10/users/@me',
-                                     headers={'Authorization': 'Bot ' + token})
+        req = urllib.request.Request(
+            'https://discord.com/api/v10/users/@me',
+            headers={
+                'Authorization': 'Bot ' + token,
+                'User-Agent': 'DiscordBot (https://github.com/Wendy-Nam/hermes-outbound-kit, 0.1)',
+            },
+        )
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None

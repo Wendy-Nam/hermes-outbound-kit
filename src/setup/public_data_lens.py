@@ -368,6 +368,22 @@ def probe(*, opener=None) -> dict:
             "procurement_notice_verified": False, "functional_verified": False}
 
 
+def _tool_error(payload: object) -> bool:
+    # The current service wraps JSON in structuredContent.result and can
+    # return tool failures as text, even when the HTTP response succeeds.
+    if isinstance(payload, dict):
+        return bool(payload.get("error")) or payload.get("isError") is True
+    if isinstance(payload, str):
+        if payload.lstrip().casefold().startswith(("error executing tool", "error:", "validation error")):
+            return True
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            return False
+        return isinstance(data, dict) and _tool_error(data)
+    return False
+
+
 def call_lens_tool(
     tool_name: str,
     arguments: dict[str, Any],
@@ -391,21 +407,28 @@ def call_lens_tool(
         session=session,
         protocol=protocol,
     )
+    tool_error = f"Public Data Lens 도구 오류({tool_name}). 입력값과 공개 서비스 상태를 확인하세요."
     if "error" in resp:
-        err_msg = resp["error"].get("message") if isinstance(resp.get("error"), dict) else str(resp["error"])
-        raise PublicDataLensError(f"Public Data Lens 도구 오류({tool_name}): {err_msg}")
+        raise PublicDataLensError(tool_error)
     result = resp.get("result")
     if not isinstance(result, dict):
         raise PublicDataLensError("Public Data Lens tools/call 응답 형식이 잘못되었습니다.")
     structured = result.get("structuredContent")
+    blocks = result.get("content")
+    texts = [block["text"] for block in blocks
+             if isinstance(block, dict) and block.get("type") == "text"
+             and isinstance(block.get("text"), str)] if isinstance(blocks, list) else []
+    nested_result = structured.get("result") if isinstance(structured, dict) else None
+    if (any(_tool_error(value) for value in (result, structured, nested_result))
+            or any(_tool_error(message) for message in texts)):
+        raise PublicDataLensError(tool_error)
     if not isinstance(structured, dict):
-        for block in (result.get("content") or []):
-            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
-                try:
-                    structured = json.loads(block["text"])
-                    break
-                except ValueError:
-                    structured = {"raw_text": block["text"]}
+        for message in texts:
+            try:
+                structured = json.loads(message)
+                break
+            except ValueError:
+                structured = {"raw_text": message}
     return {
         "status": "ok",
         "tool": tool_name,
@@ -419,7 +442,7 @@ def call_lens_tool(
 
 def search_datasets(query: str, *, limit: int = 10, opener=None) -> dict[str, Any]:
     clean_q = _validate_non_sensitive_query(query, "query")
-    return call_lens_tool("search_datasets", {"query": clean_q, "limit": max(1, min(int(limit), 25))}, opener=opener)
+    return call_lens_tool("search_datasets", {"query": clean_q, "pageSize": max(1, min(int(limit), 25))}, opener=opener)
 
 
 def build_data_plan(purpose: str, *, opener=None) -> dict[str, Any]:
@@ -433,15 +456,39 @@ def search_by_columns(columns: list[str], *, query: str = "", limit: int = 10, o
     clean_cols = [_validate_non_sensitive_query(c, "column") for c in columns if c.strip()]
     if not clean_cols:
         raise PublicDataLensError("최소 1개 이상의 컬럼명이 필요합니다.")
-    args: dict[str, Any] = {"columns": clean_cols[:10], "limit": max(1, min(int(limit), 25))}
-    if query.strip():
-        args["query"] = _validate_non_sensitive_query(query, "query")
-    return call_lens_tool("search_by_columns", args, opener=opener)
+    clean_q = _validate_non_sensitive_query(query, "query").casefold() if query.strip() else ""
+    res = call_lens_tool("search_by_columns", {
+        "columnKeywords": clean_cols[:10], "pageSize": max(1, min(int(limit), 25)),
+    }, opener=opener)
+    if not clean_q:
+        return res
+    payload = res["payload"]
+    # Preserve the MCP payload format for callers using either result envelope.
+    wrapped = isinstance(payload, dict) and isinstance(payload.get("result"), str)
+    try:
+        decoded = json.loads(payload["result"]) if wrapped else payload
+        items = decoded["data"]["items"]
+        if not isinstance(items, list):
+            raise TypeError
+    except (TypeError, ValueError, KeyError):
+        raise PublicDataLensError("Public Data Lens 열 검색에서 결과 목록을 읽지 못했습니다.") from None
+    matches = [
+        row for row in items if isinstance(row, dict)
+        and any(clean_q in str(row.get(field, "")).casefold() for field in ("title", "orgName"))
+    ]
+    decoded["data"]["items"] = matches
+    res["query_filter"] = {
+        "fetched": len(items), "matched": len(matches),
+        "notice": "받은 페이지의 자료명과 기관명만 좁혔습니다. 전체 추정 건수와 다음 페이지 여부는 열 검색 기준입니다.",
+    }
+    if wrapped:
+        payload["result"] = json.dumps(decoded, ensure_ascii=False, separators=(",", ":"))
+    return res
 
 
 def get_dataset(dataset_id: str, *, view: str = "card", opener=None) -> dict[str, Any]:
     clean_id = _validate_non_sensitive_query(dataset_id, "dataset_id")
-    return call_lens_tool("get_dataset", {"id": clean_id, "view": view}, opener=opener)
+    return call_lens_tool("get_dataset", {"recordId": clean_id, "view": view}, opener=opener)
 
 
 def main(argv=None) -> int:
@@ -463,7 +510,7 @@ def main(argv=None) -> int:
 
     p_cols = sub.add_parser("columns", help="원본 컬럼명으로 공공데이터셋 검색 (search_by_columns)")
     p_cols.add_argument("columns", help="쉼표 구분 컬럼명 (예: 회사명,업종,소재지)")
-    p_cols.add_argument("--query", default="")
+    p_cols.add_argument("--query", default="", help="받은 페이지의 자료명 또는 기관명으로 좁히기")
     p_cols.add_argument("--limit", type=int, default=10)
 
     p_ds = sub.add_parser("dataset", help="단건 데이터셋 판단 카드/구조 조회 (get_dataset)")

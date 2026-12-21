@@ -293,17 +293,22 @@ def probe(service: str, secret: str, *, opener=None) -> dict:
             f"{SERVICES[service].label} 인증을 검증하지 못했습니다. 네트워크와 키를 확인하세요.") from None
 
 
-def _parse_env_names(text: str) -> set[str]:
-    names = set()
+def _has_credential(value: str) -> bool:
+    return bool(value.strip().strip('"').strip("'").strip())
+
+
+def _env_key_presence(text: str) -> dict[str, bool]:
+    entries = {}
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
-        name = stripped.split("=", 1)[0].strip()
-        if name in names:
+        name, value = stripped.split("=", 1)
+        name = name.strip()
+        if name in entries:
             raise ServiceError(f".env에 중복 키가 있습니다: {name}")
-        names.add(name)
-    return names
+        entries[name] = _has_credential(value)
+    return entries
 
 
 def _safe_home(home) -> Path:
@@ -360,7 +365,7 @@ def merge_env_additive(home, updates: dict[str, str]) -> None:
         raise ServiceError("비밀값 저장 파일이 심볼릭 링크입니다.")
     with env_lock(root):
         original = path.read_text(encoding="utf-8") if path.exists() else ""
-        collisions = sorted(_parse_env_names(original) & set(updates))
+        collisions = sorted(_env_key_presence(original).keys() & updates.keys())
         if collisions:
             raise ServiceError("기존 비밀값을 보존했습니다: " + ", ".join(collisions))
         prefix = original + ("\n" if original and not original.endswith("\n") else "")
@@ -440,19 +445,27 @@ def write_runtime_plan(home, selected: list[str]) -> Path:
     return path
 
 
-def service_status(data: dict, home) -> list[dict]:
-    selected = selected_services(data)
+def _file_key_presence(home) -> dict[str, bool]:
     path = Path(home).expanduser().absolute() / ".env"
     text = path.read_text(encoding="utf-8") if path.exists() and not path.is_symlink() else ""
-    names = _parse_env_names(text)
+    return _env_key_presence(text)
+
+
+def service_status(data: dict, home) -> list[dict]:
+    selected = selected_services(data)
+    return _service_rows(selected, _file_key_presence(home)) if selected else []
+
+
+def _service_rows(selected: list[str], entries: dict[str, bool]) -> list[dict]:
     rows = []
     for service in selected:
         required = SERVICES[service].env
-        present = [name for name in required if name in names or name in os.environ]
+        present = all(entries.get(name, False) or _has_credential(os.environ.get(name, ""))
+                      for name in required)
         rows.append({
             "service": service,
             "selected": True,
-            "credential_present": len(present) == len(required),
+            "credential_present": present,
             "auth_valid": None,
             "functional_verified": False,
             "restart_apply_required": True,
@@ -463,7 +476,14 @@ def service_status(data: dict, home) -> list[dict]:
 def connect_services(data: dict, home, *, prompt: Callable[[str], str] = getpass.getpass,
                      prober: Callable[..., dict] = probe) -> list[dict]:
     selected = selected_services(data)
-    existing = {row["service"]: row for row in service_status(data, home)}
+    if not selected:
+        return []
+    entries = _file_key_presence(home)
+    existing = {row["service"]: row for row in _service_rows(selected, entries)}
+    empty_keys = sorted({name for service in selected if not existing[service]["credential_present"]
+                         for name in SERVICES[service].env if name in entries and not entries[name]})
+    if empty_keys:
+        raise ServiceError(".env에 빈 키가 있습니다. env set으로 값을 넣어 주세요. " + ", ".join(empty_keys))
     updates, results = {}, []
     try:
         for service in selected:
@@ -510,11 +530,15 @@ def main(argv=None) -> int:
             path = write_runtime_plan(args.home, selected)
             print(f"비밀값 없는 런타임 적용 계획: {path}")
             _print_rows([{"service": service, **asdict(SERVICES[service])} for service in selected])
-        elif args.action == "status":
-            _print_rows(service_status(data, args.home))
-        elif args.action == "connect":
-            _print_rows(connect_services(data, args.home))
-            print("인증 탐색과 비밀값 저장 완료. 런타임 적용·재시작·실제 기능 검증은 아직 필요합니다.")
+        elif args.action in ("status", "connect"):
+            if not selected:
+                print("선택한 서비스가 없습니다. 기본 조사는 바로 시작할 수 있습니다.", file=os.sys.stderr)
+            elif args.action == "status":
+                _print_rows(service_status(data, args.home))
+            else:
+                _print_rows(connect_services(data, args.home))
+                print("서비스별 인증 결과는 위에서 확인하세요. 실제 기능은 따로 실행해 확인하세요.",
+                      file=os.sys.stderr)
         elif args.action in ("apply", "check"):
             from runtime_connect import RuntimeConnectError, apply_services, check_services
             try:

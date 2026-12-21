@@ -21,6 +21,27 @@ NOTICE = """
   - 개시일시 2026. 7. 13. 09:00
   - 마감일시 2026. 7. 15. 10:00          11:00 이후   해솔시 회계과
 """
+TABLE_NOTICE = """
+누리시 공고 제2026-100호
+
+1. 입찰에 부치는 사항
+
+          건       명            구매개요           납 품 기 한                금 액(원)
+                                                              기초금액        62,000,000
+     시립청소년체육관               과업지시서          계약일로부터
+                                                            추정가격          56,363,636
+       출입단말기 구입               참고           2026. 12. 31.까지
+                                                            부 가 세          5,636,364
+
+2. 입찰서 제출(투찰) 관련 사항
+
+ 공    고       기       간   2026. 12. 3.(목) ~ 2026. 12. 9.(수)
+ 입찰서 제출(투찰기간)             2026. 12. 7.(월) 09:00 ~ 2026. 12. 9.(수) 10:00
+ 개    찰       일       시   2026. 12. 9.(수) 11:00
+ 개    찰       장       소   누리시 회계과
+
+ ※ 참가자격 등록 마감일시: 2026. 12. 8. 18:00
+"""
 
 
 class PublicPackageTests(TestCase):
@@ -84,6 +105,33 @@ class PublicPackageTests(TestCase):
         text = NOTICE.split("  - 개시일시")[0] + "가. 입찰서 제출기간 : 2026. 7. 13. 09:00 ∼ 2026. 7. 15. 10:00"
         self.assertEqual(self.verify(text)["deadline"], "2026-07-15 10:00")
         self.assertEqual(self.verify(as_of=date(2026, 7, 15))["status"], "관련 공고 마감 당일")
+
+    def test_table_uses_bid_submission_deadline_and_basis_price(self):
+        row = self.verify(TABLE_NOTICE, agency="누리시", project="시립청소년체육관 출입단말기 구입")
+        self.assertEqual(row["quotes"], ["건명 시립청소년체육관 출입단말기 구입", "기초금액 62,000,000원"])
+        self.assertEqual(row["amount_won"], 62_000_000)
+        self.assertEqual(row["deadline"], "2026-12-09 10:00")
+        self.assertEqual(row["status"], "관련 공고 마감")
+
+    def test_table_rejects_ambiguous_or_unrelated_evidence(self):
+        for text in (
+            TABLE_NOTICE.replace("누리시 공고", "새누리시 공고"),
+            TABLE_NOTICE.replace("출입단말기 구입", "출입단말기 수리"),
+            TABLE_NOTICE.replace("입찰서 제출(투찰기간)", "참가 자격 등록 기한"),
+            TABLE_NOTICE.replace("9.(수) 10:00", "10.(목) 10:00"),
+            TABLE_NOTICE.replace("7.(월) 09:00", "9.(수) 18:00"),
+            TABLE_NOTICE.replace("추정가격          56,363,636", "기초금액          56,363,636"),
+            TABLE_NOTICE.replace("금 액(원)", "금 액(천원)"),
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.verify(text, agency="누리시", project="시립청소년체육관 출입단말기 구입")
+
+    def test_table_does_not_read_schedule_past_section_or_page_boundary(self):
+        for boundary in ("3. 참조 공고의 일정\n", "\f   "):
+            for row in (" 공    고", " 입찰서 제출(투찰기간)"):
+                text = TABLE_NOTICE.replace("\n" + row, "\n" + boundary + row, 1)
+                with self.subTest(boundary=boundary, row=row), self.assertRaisesRegex(ValueError, "마감 시각"):
+                    self.verify(text, agency="누리시", project="시립청소년체육관 출입단말기 구입")
 
     def test_rejects_html(self):
         with patch.object(package, "_download", return_value=(b"<html>", "text/html", None)):
