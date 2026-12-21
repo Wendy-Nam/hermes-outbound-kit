@@ -19,8 +19,6 @@
 python3 outbound.py public demo --html demo.html
 ```
 
-[AI에 요청할 문장 보기](README.md#public)
-
 키트의 `korean-public-research` 스킬은 기관명과 사업명을 좁힌 뒤 아래 자동 조사를 실행합니다. 자동 검색에서 빠진 의회·계획·예산 자료와 분할 발주 공고는 웹 검색이 가능한 에이전트가 직접 찾습니다.
 
 ## 원문 주소 없이 시작하기

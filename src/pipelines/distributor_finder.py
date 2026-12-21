@@ -19,6 +19,7 @@ if str(_BootPath(__file__).resolve().parents[2]) not in _boot_sys.path:
 import src as _src_bootstrap  # noqa: E402,F401
 
 import argparse
+from note_revisions import save_vault_note, vault_directory
 import csv
 from datetime import date
 from html.parser import HTMLParser
@@ -34,7 +35,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import copy_guard  # noqa: E402
-import paths  # noqa: E402
+from draft_inputs import draft_denied, draft_home  # noqa: E402
 import profile_presets  # noqa: E402
 import sources  # noqa: E402
 import web_extract  # noqa: E402
@@ -263,6 +264,7 @@ def fetch_distributor_pages(
 
 def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, Any]]:
     from world import COLLECT, check_row
+    from world_report import valid_source
 
     if report.get("review_state") != "reviewed":
         raise ValueError("검토를 마친 해외 조사 JSON을 넣으세요. overseas discover --review와 --keep을 사용하세요.")
@@ -295,6 +297,10 @@ def _reviewed_candidates(report: dict[str, Any], mode: str) -> list[dict[str, An
                 "source_type": "reviewed_overseas_report",
                 "role": record["role"],
                 "next_step": record["next_step"],
+                "review_notes": sources.clean_text(row.get("fit")),
+                "supplemental_url": row["supplemental_url"] if valid_source(row.get("supplemental_url")) else "",
+                "supplemental_quote": sources.clean_text(row.get("supplemental_quote")),
+                "channel": key,
             })
     return candidates
 
@@ -367,7 +373,8 @@ def import_distributors_file(
             "description": desc[:1000],
             "source_url": sources.clean_text(row.get("source_url") or str(target.name)),
             "source_type": "reviewed_overseas_report" if reviewed else "exhibitor_or_directory_file",
-            **({"role": row["role"], "next_step": row["next_step"]} if reviewed else {}),
+            **({key: row[key] for key in ("role", "next_step", "review_notes", "supplemental_url",
+                                         "supplemental_quote", "channel")} if reviewed else {}),
         })
     return out
 
@@ -391,6 +398,7 @@ def score_distributor(
         " ".join(cand.get("categories") or []),
         " ".join(cand.get("brands_carried") or []),
         cand.get("description", ""),
+        cand.get("supplemental_quote", ""),
     ])
     low = blob.casefold()
 
@@ -412,7 +420,8 @@ def score_distributor(
 
     # Axis 3: Distributor/Importer model & brand portfolio (0..25)
     role_matches = DISTRIBUTOR_ROLE_RX.findall(blob)
-    role_score = 18 if role_matches or cand.get("role") == "distributor" else 6
+    implementation_partner = cand.get("channel") == "shopify" and cand.get("role") == "partner"
+    role_score = 18 if role_matches or cand.get("role") == "distributor" or implementation_partner else 6
     comp_carried = [
         b for b in (competitor_brands or [])
         if b.strip() and b.casefold() in low
@@ -428,7 +437,8 @@ def score_distributor(
     infra_score = min(15, len(set(x.lower() for x in cert_hits)) * 5 + len(req_hits) * 5)
 
     total = cat_score + country_score + role_score + infra_score
-    tier = "최우선 대리점(A)" if total >= 70 else ("유망 대리점(B)" if total >= 45 else "추가 확인(C)")
+    role_label = "구축 협력" if implementation_partner else "대리점"
+    tier = f"최우선 {role_label}(A)" if total >= 70 else (f"유망 {role_label}(B)" if total >= 45 else "추가 확인(C)")
 
     notes: list[str] = []
     if kw_hits:
@@ -563,13 +573,25 @@ _OUTREACH_TEMPLATES = {
         "greeting": "Hi {company} team,",
         "end_user": ("Question about {product}", "Would it make sense to discuss whether {product} could fit your work?"),
         "distributor": ("Distribution inquiry about {product}", "Would you be open to discussing whether {product} could fit your portfolio?"),
-        "followup": "I'm following up on my note about {product}. Could you point me to the person who reviews this?",
+        "shopify_partner": (
+            "Shopify app implementation partnership",
+            "I found your team in Shopify’s Partner Directory.",
+            "Would you be open to evaluating our {product} for an upcoming client build?",
+            "I’m following up about our {product}. Who on your team evaluates apps for Shopify client projects?",
+        ),
+        "followup": "I'm following up on my note about our {product}. Could you point me to the person who reviews this?",
         "closing": "Best,",
     },
     "ja": {
         "greeting": "{company} ご担当者様",
         "end_user": ("{product}についてのご相談", "{product}が業務に合うか、一度お話を伺ってもよろしいでしょうか。"),
         "distributor": ("{product}の取り扱いについて", "{product}のお取り扱いについて、ご相談できる余地はございますか。"),
+        "shopify_partner": (
+            "Shopifyアプリ導入での協業について",
+            "Shopify パートナーディレクトリで貴社のサービスを拝見しました。",
+            "次回のShopify構築案件で{product}の導入をご検討いただける機会はありますか。",
+            "先日ご連絡した{product}について、Shopifyアプリの選定をご担当の方におつなぎいただけますか。",
+        ),
         "followup": "先日ご連絡した{product}について、ご担当の窓口をご教示いただけますでしょうか。",
         "closing": "どうぞよろしくお願いいたします。",
     },
@@ -577,6 +599,12 @@ _OUTREACH_TEMPLATES = {
         "greeting": "Guten Tag an das Team von {company},",
         "end_user": ("Frage zu {product}", "Hätten Sie Interesse an einem Gespräch darüber, ob {product} zu Ihren Abläufen passt?"),
         "distributor": ("Vertriebsanfrage zu {product}", "Wären Sie offen für ein Gespräch darüber, ob {product} in Ihr Portfolio passt?"),
+        "shopify_partner": (
+            "Partnerschaft für Shopify-Implementierungen",
+            "Ich bin im Shopify-Partnerverzeichnis auf Ihr Team aufmerksam geworden.",
+            "Wären Sie offen dafür, {product} für ein anstehendes Kundenprojekt zu prüfen?",
+            "Ich wollte zu meiner Nachricht über {product} nachfragen. Wer wählt bei Ihnen Apps für Shopify-Kundenprojekte aus?",
+        ),
         "followup": "Ich wollte zu meiner Nachricht über {product} nachfragen. Wer wäre dafür die richtige Ansprechperson?",
         "closing": "Freundliche Grüße",
     },
@@ -584,6 +612,12 @@ _OUTREACH_TEMPLATES = {
         "greeting": "{company} 담당자님, 안녕하세요.",
         "end_user": ("{product} 관련 문의", "현재 업무에서 {product}를 써볼 여지가 있는지 짧게 이야기 나눌 수 있을까요?"),
         "distributor": ("{product} 유통 협력 문의", "취급하시는 제품군에 {product}도 검토하실 여지가 있을까요?"),
+        "shopify_partner": (
+            "Shopify 앱 구축 협업 문의",
+            "Shopify 파트너 디렉터리에서 하시는 일을 봤습니다.",
+            "다음 Shopify 구축 프로젝트에서 {product}도 검토하실 여지가 있을까요?",
+            "지난번 문의드린 {product} 건으로 연락드립니다. Shopify 구축에 필요한 앱은 어느 팀에서 검토하시나요?",
+        ),
         "followup": "지난번 문의드린 {product} 건으로 한 번 더 연락드립니다. 검토하시는 담당자가 따로 계시면 알려 주실 수 있을까요?",
         "closing": "감사합니다.",
     },
@@ -633,8 +667,12 @@ def _draft_sequence(
 
     salutation = template["greeting"].format(company=company)
     sign = " · ".join(x for x in (sender_name, sender_company, sender_contact) if x)
-    subject, question = (part.format(product=product) for part in template[mode])
-    followup = template["followup"].format(product=product)
+    if mode == "distributor" and cand.get("channel") == "shopify":
+        subject, source_line, question, followup = (part.format(product=product) for part in template["shopify_partner"])
+        question = f"{source_line}\n{question}"
+    else:
+        subject, question = (part.format(product=product) for part in template[mode])
+        followup = template["followup"].format(product=product)
     touch1 = f"{salutation}\n\n{question}\n\n{template['closing']}\n{sign}"
     touch2 = f"{salutation}\n\n{followup}\n\n{template['closing']}\n{sign}"
     qa1 = copy_guard.lint_copy(touch1, subject=subject, language=lang, channel="email", touch_number=1)
@@ -674,6 +712,13 @@ def draft_distributor_sequence(
     product_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     seq = _draft_sequence(cand, profile, mode="distributor", locale=locale, product_names=product_names)
+    if cand.get("channel") == "shopify":
+        seq["partner_checklist"] = [
+            "실제로 구축하는 Shopify 고객군과 앱 도입 권한 확인",
+            "기존 앱과 겹치는 기능, 적용하기 어려운 고객 유형 확인",
+            "연동 개발과 설치·운영 지원 범위 확인",
+        ]
+        return seq
     seq["partner_checklist"] = [
         "취급 제품과 기존 브랜드의 독점 계약 여부 확인",
         "현지 인증이 필요한지와 판매사가 맡는 범위 확인",
@@ -683,15 +728,23 @@ def draft_distributor_sequence(
 
 
 def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | Path, *, mode: str = "end_user") -> dict[str, Any]:
-    vroot = Path(vault_dir).expanduser().absolute()
+    target = Path(vault_dir).expanduser().absolute()
+    target.mkdir(parents=True, exist_ok=True)
+    vault_directory(target)
+    vroot = target.resolve()
     folder_name = "Overseas-B2B" if mode == "end_user" else "Distributors"
     d_dir = vroot / folder_name
     c_dir = d_dir / "Candidates"
-    c_dir.mkdir(parents=True, exist_ok=True)
+    vault_directory(d_dir)
+    vault_directory(c_dir)
+    updates = d_dir / "Updates"
+    if updates.exists() or updates.is_symlink():
+        vault_directory(updates)
 
     rows_md: list[str] = []
     for item in items:
         cand = item["candidate"]
+        implementation_partner = cand.get("channel") == "shopify" and cand.get("role") == "partner"
         sc = item["score"]
         seq = item["outreach"]
         slug = re.sub(r'[\\/:*?"<>|\s]+', "-", f"{cand['country']}-{cand['company']}").strip("-")[:70]
@@ -702,7 +755,12 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
             if mode == "end_user"
             else f"품목 {bd['category_fit']}/35 · 국가 {bd['country_fit']}/25 · 유통/포트폴리오 {bd['channel_portfolio']}/25 · 인증/인프라 {bd['cert_infra']}/15"
         )
-        checklist_title = "엔드유저 도입 확인 체크리스트" if mode == "end_user" else "대리점 파트너 확인 체크리스트"
+        if mode == "end_user":
+            account_type, checklist_title = "해외 B2B 엔드유저 직접 영업", "엔드유저 도입 확인 체크리스트"
+        elif implementation_partner:
+            account_type, checklist_title = "Shopify 구축 협력", "구축 협력 확인 체크리스트"
+        else:
+            account_type, checklist_title = "해외 대리점·총판 개척", "대리점 파트너 확인 체크리스트"
         if seq["status"] == "needs_input":
             draft_notes = "## 초안 보류\n\n" + "\n".join(f"- {issue}" for issue in seq["qa_touch_1"]["issues"])
         else:
@@ -712,6 +770,11 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
                 f"```text\n{seq['touch_1']}\n```\n\n"
                 f"## 2차 후속 연락\n\n```text\n{seq['touch_2']}\n```"
             )
+        review_context = ""
+        if cand.get("review_notes"):
+            review_context += f"- **원문 대조 의견**: {cand['review_notes']}\n"
+        if cand.get("supplemental_url") and cand.get("supplemental_quote"):
+            review_context += f"- **보강 근거**: {cand['supplemental_quote']} ([원문]({cand['supplemental_url']}))\n"
         md = (
             f"---\n"
             f'company: "{cand["company"]}"\n'
@@ -724,10 +787,11 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
             f"automatic_send: false\n"
             f"---\n\n"
             f"# {cand['company']} ({cand['country']})\n\n"
-            f"- **영업 유형**: `{'해외 B2B 엔드유저 직접 영업' if mode == 'end_user' else '해외 대리점·총판 개척'}`\n"
+            f"- **영업 유형**: `{account_type}`\n"
             f"- **웹사이트**: {cand['website'] or '미확인'}\n"
             f"- **공개 대표 메일**: {cand['public_contact_email'] or '미확인'}\n"
             f"- **출처**: {cand['source_url']}\n"
+            f"{review_context}"
             f"- **적합 점수**: **{sc['total']}점** ({sc['tier']}) — {bd_summary}\n"
             f"- **분석 메모**: {'; '.join(sc['notes'])}\n\n"
             f"{draft_notes}\n\n"
@@ -735,9 +799,10 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
             + "\n".join(f"- [ ] {x}" for x in seq["partner_checklist"])
             + "\n"
         )
-        note_path.write_text(md, encoding="utf-8")
+        note_path = save_vault_note(note_path, md, updates)
+        note_link = note_path.relative_to(vroot).with_suffix("").as_posix()
         rows_md.append(
-            f"| [[{folder_name}/Candidates/{slug}\\|{cand['company']}]] | {cand['country']} | {sc['tier']} ({sc['total']}) | "
+            f"| [[{note_link}\\|{cand['company']}]] | {cand['country']} | {sc['tier']} ({sc['total']}) | "
             f"`{seq['locale']}` | {cand['website'] or '—'} |"
         )
 
@@ -753,9 +818,10 @@ def export_distributors_to_vault(items: list[dict[str, Any]], vault_dir: str | P
         + ("\n".join(rows_md) if rows_md else "| (후보 없음) | — | — | — | — |")
         + "\n"
     )
-    pipe_path = d_dir / "Pipeline.md"
-    pipe_path.write_text(pipeline_md, encoding="utf-8")
-    return {"pipeline": str(pipe_path), "candidates_written": len(items)}
+    original_pipeline = d_dir / "Pipeline.md"
+    pipe_path = save_vault_note(original_pipeline, pipeline_md, updates)
+    return {"pipeline": str(pipe_path), "candidates_written": len(items),
+            "original_pipeline": str(original_pipeline)}
 
 
 def build_linkedin_handoff(items: list[dict[str, Any]], config: dict[str, Any], *, top: int = 20) -> dict[str, Any]:
@@ -803,14 +869,7 @@ def run_distributor_pipeline(
     if exhibitors_file:
         candidates.extend(import_distributors_file(exhibitors_file, target_countries=target_countries, mode=mode))
 
-    dnc_keys = {sources._norm_company_key(x) for x in (config.get("do_not_contact") or []) if isinstance(x, str)}
-    if home:
-        dnc_f = Path(home).expanduser().absolute() / "do-not-contact.txt"
-        if dnc_f.is_file():
-            for line in dnc_f.read_text(encoding="utf-8", errors="replace").splitlines():
-                s = line.strip()
-                if s and not s.startswith("#"):
-                    dnc_keys.add(sources._norm_company_key(s))
+    dnc_keys = draft_denied(config, draft_home(config, home))
 
     prod_kw = profile_presets.split_terms(config.get("keywords")) + profile_presets.split_terms(config.get("product"))
     seen: set[str] = set()
@@ -907,7 +966,7 @@ def main(argv: list[str] | None = None) -> int:
             required_certs=args.cert,
             locale=args.locale,
             product_names=product_names,
-            home=paths.normalize_home(args.home),
+            home=draft_home(cfg, args.home, cfg_p),
             vault=args.vault,
         )
         if args.json:

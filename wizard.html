@@ -730,6 +730,8 @@ const productDependentFields = [
 ];
 let sampleProduct = '';
 const editedProductFields = new Set();
+let languageEdited = false;
+form.elements.draft_language.addEventListener('change', () => { languageEdited = true; });
 const presetValues = new Map();
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -762,6 +764,7 @@ function applyPreset(id, overwriteFields = true) {
     return;
   }
   scenario.value = p.scenario;
+  if (!languageEdited) form.elements.draft_language.value = p.scenario === 'overseas_partner' ? 'en' : 'ko';
   form.elements.campaign_name.value = `${p.name} 아웃바운드 캠페인`;
   form.elements.product.value = p.product;
   form.elements.customer.value = p.customer;

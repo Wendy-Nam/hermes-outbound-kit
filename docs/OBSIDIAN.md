@@ -1,6 +1,6 @@
 # Obsidian 영업 노트 설정
 
-[영업 관리로 돌아가기](README.md#manage) · [폴더 열기](#open)
+처음에는 `CRM Board.md`에서 후보를 선택하세요. `CRM/Organizations`에 등록한 기관·회사 카드에서는 근거 노트를 열 수 있습니다. 담당자별 기록은 `LinkedIn`, 미팅 준비와 후속 메일은 `Meetings`에 있습니다.
 
 이 기능은 Obsidian의 기본 Markdown 링크만 사용합니다. Dataview 등 community plugin은 필요하지
 않으며 Obsidian GUI를 자동 설치하지 않습니다. `python3 outbound.py vault`는 노트와 실행 receipt를 만들 뿐,

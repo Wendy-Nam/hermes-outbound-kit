@@ -20,6 +20,7 @@ import src as _src_bootstrap  # noqa: E402,F401
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,9 +35,15 @@ DUMMY_MARKERS = ("jane cooper", "acme corp", "example.com/in/jane", "샘플담�
 
 _WIKILINK_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
 _LINKEDIN_HANDLE_RE = re.compile(r"linkedin\.com/in/([^/?#\s\"']+)", re.I)
+ORGANIZATIONS = Path("CRM") / "Organizations"
+PUBLIC_SOURCES = Path("Market Intelligence") / "Procurement" / "Public"
+OVERSEAS_SOURCES = {
+    Path("Distributors") / "Candidates": "distributor",
+    Path("Overseas-B2B") / "Candidates": "end_user",
+}
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def _atomic_write(path: Path, text: str, *, create_only: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise ValueError(f"심볼릭 링크에는 쓰지 않습니다: {path}")
@@ -45,7 +52,10 @@ def _atomic_write(path: Path, text: str) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
             fh.flush()
-        os.replace(staged, path)
+        if create_only:
+            os.link(staged, path)
+        else:
+            os.replace(staged, path)
     finally:
         if os.path.exists(staged):
             os.unlink(staged)
@@ -130,26 +140,90 @@ def render_frontmatter(meta: dict[str, Any]) -> str:
 
 
 def _iter_live_lead_notes(vault: Path) -> list[Path]:
-    """Iterate real LinkedIn CRM lead notes (excludes Queue.md and Templates/Examples)."""
-    li_dir = vault / "LinkedIn"
-    if not li_dir.is_dir() or li_dir.is_symlink():
-        return []
+    """Iterate LinkedIn contacts and tracked organizations."""
     notes: list[Path] = []
-    for path in sorted(li_dir.rglob("*.md")):
-        if path.name in ("Queue.md", "README.md", "CRM Board.md", "CRM Dashboard.md"):
+    for location in (Path("LinkedIn"), ORGANIZATIONS):
+        root = vault / location
+        if not root.is_dir() or any((vault / part).is_symlink() for part in (location, *location.parents)):
             continue
-        relative = path.relative_to(vault)
-        if any(part in {"Templates", "Examples"} for part in relative.parts):
-            continue
-        if not path.is_file() or any((vault / part).is_symlink() for part in (relative, *relative.parents)):
-            continue
-        notes.append(path)
+        candidates = root.glob("org-*.md") if location == ORGANIZATIONS else root.rglob("*.md")
+        for path in sorted(candidates):
+            if path.name in ("Queue.md", "README.md", "CRM Board.md", "CRM Dashboard.md"):
+                continue
+            relative = path.relative_to(vault)
+            if any(part in {"Templates", "Examples"} for part in relative.parts):
+                continue
+            if not path.is_file() or any((vault / part).is_symlink() for part in (relative, *relative.parents)):
+                continue
+            notes.append(path)
     return notes
 
 
 def _lead_rel_link(vault: Path, path: Path) -> str:
     rel = path.relative_to(vault).as_posix()
     return rel[:-3] if rel.endswith(".md") else rel
+
+
+def track_organization(company: str, source_note: str, *, vault_dir: str | Path) -> dict[str, Any]:
+    """Track an explicitly selected organization by linking its existing evidence note."""
+    vault = Path(vault_dir).expanduser().absolute()
+    company = " ".join(company.split())
+    relative = Path(source_note)
+    if not company or len(company) > 200 or re.search(r"[\[\]|#<>]", company):
+        raise ValueError("추적할 기관·회사명을 확인하세요.")
+    if (relative.is_absolute() or ".." in relative.parts or relative.suffix != ".md"
+            or re.search(r"[\[\]|#<>\r\n\\]", source_note)):
+        raise ValueError("볼트를 기준으로 한 근거 노트의 상대경로를 사용하세요.")
+    folder = relative.parent
+    if folder.name == "Updates":
+        if not re.search(r"-[0-9a-f]{16}(?:-\d+)?\.md$", relative.name):
+            raise ValueError("갱신된 근거 노트의 파일명을 확인하세요.")
+        folder = folder.parent
+        if folder != PUBLIC_SOURCES:
+            folder = folder / "Candidates"
+    mode = OVERSEAS_SOURCES.get(folder)
+    public = folder == PUBLIC_SOURCES and re.fullmatch(
+        r"사업-[0-9a-f]{16}(?:-[0-9a-f]{16}(?:-\d+)?)?\.md", relative.name)
+    if not public and not mode:
+        raise ValueError("공공 사업 또는 해외 후보를 저장해 만든 근거 노트를 지정하세요.")
+    source = vault / relative
+    targets = (relative, ORGANIZATIONS, Path("CRM Board.md"), Path("CRM Dashboard.md"))
+    if any((vault / part).is_symlink() for target in targets for part in (target, *target.parents)):
+        raise ValueError("심볼릭 링크를 통해 근거를 읽거나 영업 보드를 변경할 수 없습니다.")
+    if not source.is_file():
+        raise ValueError("볼트에서 근거 노트를 찾을 수 없습니다.")
+    meta, body, errors = parse_frontmatter(source.read_text(encoding="utf-8"))
+    if public:
+        title = body.lstrip().partition("\n")[0]
+        match = re.fullmatch(r"# (.+?) · .+ \((?:20\d{2}|2100)\)", title)
+        if not match or match[1] != company or title.startswith("# [가상 실습]"):
+            raise ValueError("실제 공공 조사 노트의 기관명을 확인하세요.")
+        scope = "국내 공공"
+    else:
+        if errors or meta.get("company") != company or meta.get("mode") != mode or not meta.get("country"):
+            raise ValueError("해외 후보 노트의 회사명과 국가를 확인하세요.")
+        scope = str(meta["country"])
+
+    key = hashlib.sha256(f"{scope}\n{company.casefold()}".encode()).hexdigest()[:16]
+    target = vault / ORGANIZATIONS / f"org-{key}.md"
+    note_meta = {"kind": "organization", "name": company, "company": company, "market": scope,
+                 "단계": "소싱됨", "개인화상태": "검토 필요", "메시지상태": "미연락", "연락횟수": 0,
+                 "첫연락일": "", "최근연락일": ""}
+    note_body = f"\n# {company}\n\n- 근거 노트: [[{_lead_rel_link(vault, source)}]]\n"
+    try:
+        _atomic_write(target, render_frontmatter(note_meta) + note_body, create_only=True)
+        created = True
+    except FileExistsError:
+        original = target.read_text(encoding="utf-8")
+        existing, _, errors = parse_frontmatter(original)
+        if errors or existing.get("kind") != "organization" or str(existing.get("company")).casefold() != company.casefold():
+            raise ValueError("같은 이름의 노트가 이미 있습니다. 기존 영업 노트를 확인하세요.") from None
+        link = f"[[{_lead_rel_link(vault, source)}]]"
+        if link not in original:
+            _atomic_write(target, original + f"\n- 근거 노트: {link}\n")
+        created = False
+    return {"note": str(target), "created": created, "automatic_send": False,
+            "board": sync_crm_board(vault)}
 
 
 def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
@@ -180,6 +254,7 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
             "msg_state": msg_state,
             "personalization": str(meta.get("개인화상태") or "초안작성").strip(),
             "contacts_count": int(meta.get("연락횟수") or 0) if str(meta.get("연락횟수") or "0").isdigit() else 0,
+            "organization": meta.get("kind") == "organization",
         }
         by_stage[stage].append(card)
         all_leads.append(card)
@@ -202,7 +277,8 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
         board_lines.append("")
         for card in by_stage[stage]:
             badge = f" ({card['score']}점)" if card["score"] != "" else ""
-            board_lines.append(f"- [ ] [[{card['rel']}|{card['name']} · {card['company']}{badge}]]")
+            label = card["company"] if card["organization"] else f"{card['name']} · {card['company']}"
+            board_lines.append(f"- [ ] [[{card['rel']}|{label}{badge}]]")
         board_lines.append("")
     board_lines.extend([
         "%% kanban:settings",
@@ -216,19 +292,22 @@ def sync_crm_board(vault_dir: str | Path) -> dict[str, Any]:
     _atomic_write(board_path, "\n".join(board_lines))
 
     # Write CRM Dashboard.md (Dataview + static summary so it works with or without Dataview)
-    stage_summary = " | ".join(f"{s} {len(by_stage[s])}명" for s in CRM_STAGES)
+    stage_summary = " | ".join(f"{s} {len(by_stage[s])}건" for s in CRM_STAGES)
     unsent = sum(1 for c in all_leads if c["msg_state"] == "미발송")
     sent_total = sum(c["contacts_count"] for c in all_leads)
+    guide = vault / "Knowledge" / "개인화 메시지와 연락 이력 기록 기준.md"
+    guide_link = (" · **운영 원칙**: [[Knowledge/개인화 메시지와 연락 이력 기록 기준]]"
+                  if guide.is_file() and not (guide.is_symlink() or guide.parent.is_symlink()) else "")
     dash_md = (
         "# CRM Dashboard\n\n"
-        f"- **LinkedIn 담당자**: {len(all_leads)}명 ({stage_summary})\n"
+        f"- **영업 대상**: {len(all_leads)}건 ({stage_summary})\n"
         + ("- **회사별 영업 현황**: [[GTM/Pipeline]]\n" if has_account_pipeline else "")
-        + f"- **초안 대기(미발송)**: {unsent}명 · **실제 발송 누적**: {sent_total}건\n"
-        "- **Kanban 보드**: [[CRM Board]] · **운영 원칙**: [[Knowledge/개인화 메시지와 연락 이력 기록 기준]]\n\n"
+        + f"- **초안 대기(미발송)**: {unsent}건 · **실제 발송 누적**: {sent_total}건\n"
+        f"- **Kanban 보드**: [[CRM Board]]{guide_link}\n\n"
         "## 단계별 현황 (Dataview)\n"
         "```dataview\n"
         "TABLE company AS \"회사\", title AS \"직함\", score AS \"ICP\", 단계, 개인화상태, 메시지상태, 연락횟수\n"
-        "FROM \"LinkedIn\"\n"
+        "FROM \"LinkedIn\" OR \"CRM/Organizations\"\n"
         "WHERE file.name != \"Queue\" AND !contains(file.path, \"Templates\")\n"
         "SORT score DESC\n"
         "```\n"
@@ -250,7 +329,7 @@ def update_lead_stage(
     *,
     vault_dir: str | Path,
     mark_sent: bool = False,
-    channel_note: str = "LinkedIn 메시지 발송",
+    channel_note: str = "",
     date_str: str = "",
     expected_stage: str | None = None,
 ) -> dict[str, Any]:
@@ -285,6 +364,7 @@ def update_lead_stage(
     meta["단계"] = new_stage
     today = date_str.strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if mark_sent:
+        channel_note = channel_note or ("메시지 발송" if meta.get("kind") == "organization" else "LinkedIn 메시지 발송")
         meta["메시지상태"] = "발송됨" if new_stage != "회신옴" else "회신옴"
         if not str(meta.get("첫연락일") or "").strip():
             meta["첫연락일"] = today
@@ -566,7 +646,7 @@ def audit_vault(vault_dir: str | Path) -> dict[str, Any]:
             issues.append({
                 "type": "dummy_lead_in_live_crm",
                 "file": rel,
-                "detail": "예시 리드가 실사용 LinkedIn 폴더에 섞여 있습니다. Templates/Examples/로 옮기세요.",
+                "detail": "예시 리드가 실사용 영업 기록에 섞여 있습니다. Templates/Examples/로 옮기세요.",
             })
 
         # Duplicate LinkedIn URL & handle check
@@ -598,7 +678,7 @@ def audit_vault(vault_dir: str | Path) -> dict[str, Any]:
         msg_state = str(meta.get("메시지상태") or "미발송").strip()
         cnt = int(meta.get("연락횟수") or 0) if str(meta.get("연락횟수") or "0").isdigit() else 0
         first_dt = str(meta.get("첫연락일") or "").strip()
-        if msg_state == "미발송" and (cnt > 0 or first_dt):
+        if msg_state in {"미발송", "미연락"} and (cnt > 0 or first_dt):
             contact_anomalies += 1
             issues.append({
                 "type": "unsent_draft_has_contact_history",
@@ -665,12 +745,17 @@ def main(argv: list[str] | None = None) -> int:
     p_sync = sub.add_parser("sync", help="리드 노트의 단계를 기준으로 CRM Board.md와 CRM Dashboard.md 동기화")
     p_sync.add_argument("--vault", required=True)
 
+    p_track = sub.add_parser("track", help="공공 사업 또는 해외 후보의 근거를 영업 보드에 연결")
+    p_track.add_argument("--vault", required=True)
+    p_track.add_argument("--company", required=True, help="근거 노트에 나온 기관명 또는 회사명")
+    p_track.add_argument("--source-note", required=True, help="볼트 기준 근거 노트의 상대경로")
+
     p_stage = sub.add_parser("stage", help="특정 리드의 단계 변경 (+ 선택적으로 실제 발송 이력 기록) 및 보드 동시 갱신")
     p_stage.add_argument("--vault", required=True)
     p_stage.add_argument("--note", required=True, help="볼트 기준 상대경로 또는 볼트 안 노트의 절대경로")
     p_stage.add_argument("--to", required=True, choices=CRM_STAGES)
     p_stage.add_argument("--mark-sent", action="store_true", help="실제 발송을 완료한 경우에만 연락횟수/연락일 기록")
-    p_stage.add_argument("--note-text", default="LinkedIn 메시지 발송")
+    p_stage.add_argument("--note-text", default="")
 
     p_know = sub.add_parser("knowledge", help="쉬운 한국어 영업 포지셔닝·경쟁사 판단·기록 기준 Knowledge 문서 생성")
     p_know.add_argument("--vault", required=True)
@@ -683,6 +768,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.action == "sync":
         out = sync_crm_board(args.vault)
+    elif args.action == "track":
+        try:
+            out = track_organization(args.company, args.source_note, vault_dir=args.vault)
+        except (ValueError, OSError) as exc:
+            parser.exit(1, f"오류: {exc}\n")
     elif args.action == "stage":
         try:
             out = update_lead_stage(

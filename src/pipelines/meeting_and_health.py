@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import copy_guard  # noqa: E402
+from note_revisions import save_vault_note, vault_directory
 import profile_bootstrap  # noqa: E402
 import sources  # noqa: E402
 
@@ -66,6 +67,39 @@ def _collect_vault_context(vault_dir: Path, company: str) -> dict[str, list[str]
     return ctx
 
 
+def _market_evidence(vault: Path, company: str) -> list[str]:
+    """Link to the original research notes without copying drafts or other agencies' data."""
+    from crm_board import parse_frontmatter
+
+    lines = []
+    public = "Market Intelligence/Procurement/Public"
+    for folder in (public + "/Updates", public, "Distributors/Updates", "Distributors/Candidates",
+                   "Overseas-B2B/Updates", "Overseas-B2B/Candidates"):
+        sub = vault / folder
+        if any(path.is_symlink() for path in (sub, *sub.parents) if path.is_relative_to(vault)):
+            continue
+        for path in sorted(sub.glob("*.md")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if folder.startswith(public):
+                title = text.partition("\n")[0].removeprefix("# ")
+                if title.partition(" · ")[0].casefold() != company.strip().casefold():
+                    continue
+                facts = [title] + [s for s in text.splitlines() if s.startswith("**")][:1]
+            else:
+                meta, body, errors = parse_frontmatter(text)
+                if errors or str(meta.get("company", "")).casefold() != company.strip().casefold():
+                    continue
+                facts = [s[2:] for s in body.split("\n## ")[0].splitlines()
+                         if s.startswith(("- **출처**", "- **보강 근거**", "- **원문 대조 의견**"))]
+            link = path.relative_to(vault).with_suffix("").as_posix()
+            lines.append(f"[[{link}|조사 노트]] · " + " · ".join(facts))
+            if len(lines) >= 5:
+                return lines
+    return lines
+
+
 def generate_meeting_prep(
     company: str,
     *,
@@ -95,7 +129,7 @@ def generate_meeting_prep(
                 "tech_stack": sources.extract_tech_stack(doc.text) or [],
             }
 
-    evidence_bullets: list[str] = []
+    evidence_bullets = _market_evidence(Path(vault).expanduser().absolute(), company) if vault else []
     for raw in vault_ctx["evidence"] + vault_ctx["gtm"] + vault_ctx["accounts"]:
         for line in raw.splitlines():
             s = line.strip()
@@ -113,6 +147,12 @@ def generate_meeting_prep(
         "이번 분기 기준으로 가장 먼저 줄이고 싶은 병목이나 수작업 구간이 어디인가요?",
         "만약 검토하신다면 내부 의사결정 기준(보안·연동·비용·일정)에서 제일 중요하게 보시는 건 무엇인가요?",
     ]
+    if cfg.get("draft_language") == "en":
+        questions = [
+            opening if opening.endswith("?") and opening.isascii() else "How does your team handle this today?",
+            "Which step takes the most manual work?",
+            "Who would need to review a possible integration, and what would they look for?",
+        ]
     cautions = [
         "근거에 없는 예산·성과 수치를 먼저 단정하지 말 것",
         "제품 전체 데모보다 상대가 말한 1가지 병목에 맞춰 짧게 확인하고 다음 단계 합의할 것",
@@ -158,10 +198,10 @@ def generate_meeting_prep(
     out_path: str | None = None
     if vault:
         m_dir = Path(vault).expanduser().absolute() / "Meetings"
-        m_dir.mkdir(parents=True, exist_ok=True)
+        m_dir.parent.mkdir(parents=True, exist_ok=True)
+        vault_directory(m_dir)
         p = m_dir / f"Prep-{today}-{_safe_slug(company)}.md"
-        p.write_text(md, encoding="utf-8")
-        out_path = str(p)
+        out_path = str(save_vault_note(p, md, m_dir / "Updates"))
 
     return {
         "schema_version": "hermes_meeting_prep/v1",
@@ -179,9 +219,16 @@ def generate_meeting_prep(
 # ---------------------------------------------------------------------------
 
 NEXT_STEP_RX = re.compile(r"(next\s*step|다음\s*단계|액션|todo|보내드리|공유드리|일정|검토\s*후|poc|견적|자료|회신|공유|전달|발송|보내|알려주|하기로|요일까지|\d+일까지)", re.I)
+EN_ACTION_RX = re.compile(
+    r"\b\w+(?:\s+(?:will|shall|agreed to)|['’]ll)\s+"
+    r"(?:send|confirm|share|provide|review|arrange|check|deliver|schedule|follow up|test|prepare|"
+    r"introduce|submit|reply|email|set up|decide|contact|forward|draft|book|organize|update)\b", re.I)
 DEFERRED_RX = re.compile(
     r"미정|미확정|보류|취소|철회|거절|불필요|불가|하지\s*않|지\s*않기로|안\s*하기로|"
-    r"없(?:음|습니|기로)|하지\s*말|정해지지|논의\s*중|검토\s*중|\?$|pending|cancelled|on hold", re.I)
+    r"없(?:음|습니|기로)|하지\s*말|정해지지|논의\s*중|검토\s*중|\?$|"
+    r"\b(?:pending|cancell?ed|on hold|undecided|postponed|deferred|tbd|not yet|will not|won[’']t|"
+    r"no plans? to|not agreed|no one|unable to|did not|didn['’]t|not going to|if|unless|whether|"
+    r"might|may need to|could|please|can you|wants? to|would like to|not confirmed|to be confirmed)\b", re.I)
 PAIN_RX = re.compile(r"(어려움|어렵|어려워|병목|수작업|시간이?\s*많이|불편|이슈|문제|고민|비용|정합성|연동|bottleneck|manual|pain|challenge)", re.I)
 
 
@@ -211,7 +258,9 @@ def generate_post_meeting(
     if not raw_lines:
         raise ValueError("미팅 메모 내용이 비어 있습니다.")
 
-    actions = [line for line in raw_lines if NEXT_STEP_RX.search(line)]
+    english = cfg.get("draft_language") == "en"
+    actions = [line for line in raw_lines if EN_ACTION_RX.search(line) or DEFERRED_RX.search(line)
+               or (not english and NEXT_STEP_RX.search(line))]
     deferred = [line for line in actions if DEFERRED_RX.search(line)]
     next_steps = [line for line in actions if line not in deferred]
     pains = [l for l in raw_lines if PAIN_RX.search(l) and l not in actions][:5]
@@ -231,7 +280,18 @@ def generate_post_meeting(
         f"빠지거나 다르게 이해한 부분이 있으면 편하게 회신 주세요.\n\n"
         f"감사합니다.\n{sign}"
     )
-    qa = copy_guard.lint_copy(recap_email, subject=subject, language="ko", channel="email", touch_number=1)
+    language = cfg.get("draft_language") or "ko"
+    if language == "en":
+        if any(re.search("[가-힣]", field) for field in [sign, company, *raw_lines]):
+            raise ValueError("영문 후속 메일에는 영어 회사명, 발신자 정보와 영어로 확인한 할 일을 사용하세요.")
+        subject = f"Next steps with {company}"
+        greeting = "Hello," if not attendee or re.search("[가-힣]", attendee) else f"Hi {attendee},"
+        steps = "\n".join(f"- {line}" for line in next_steps)
+        summary = ("Here are the next steps we discussed:\n" + steps if steps
+                   else "I have no confirmed next steps in my notes.")
+        recap_email = (f"{greeting}\n\nThank you for your time today.\n\n{summary}\n\n"
+                       f"Please let me know if I missed anything.\n\nBest,\n{sign}")
+    qa = copy_guard.lint_copy(recap_email, subject=subject, language=language, channel="email", touch_number=1)
 
     md = (
         f"---\ncompany: \"{company}\"\ndate: \"{today}\"\nkind: \"meeting-recap\"\nautomatic_send: false\n---\n\n"
@@ -249,10 +309,10 @@ def generate_post_meeting(
     out_path: str | None = None
     if vault:
         m_dir = Path(vault).expanduser().absolute() / "Meetings"
-        m_dir.mkdir(parents=True, exist_ok=True)
+        m_dir.parent.mkdir(parents=True, exist_ok=True)
+        vault_directory(m_dir)
         p = m_dir / f"Recap-{today}-{_safe_slug(company)}.md"
-        p.write_text(md, encoding="utf-8")
-        out_path = str(p)
+        out_path = str(save_vault_note(p, md, m_dir / "Updates"))
 
     return {
         "schema_version": "hermes_meeting_recap/v1",

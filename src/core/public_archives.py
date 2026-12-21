@@ -196,7 +196,8 @@ def has_agency(title, agency):
 def portals(agency, year, kind, project, problems):
     """Follow the year in an annual list, or a public search result with a verified publisher."""
     urls = INDEX.get(agency, {}).get(kind, ())
-    if not urls:
+    has_catalogue = bool(urls)
+    if not has_catalogue:
         try:
             urls = search_public(agency, year, kind)
         except ValueError as exc:
@@ -204,14 +205,16 @@ def portals(agency, year, kind, project, problems):
             return
     topic = r"업무계획|시정계획|업무보고" if kind == "plan" else r"본예산|당초예산|예산서"
     seen = set()
+    has_annual_files = False
     for seed in sorted(urls, key=lambda u: -priority(project, u)):
         seed = seed.format(year=year)
+        seen.add(seed)
         try:
             page = read_page(seed)
         except ValueError as exc:
             problems.append(str(exc))
             continue
-        trusted = agency in INDEX
+        trusted = has_catalogue
         if agency == "울산광역시" and kind == "budget" and page.years.get(year):
             annual_url = ULSAN_BUDGET + "?" + urlencode({"mId": page.years[year]})
             if page.url != annual_url:
@@ -223,6 +226,7 @@ def portals(agency, year, kind, project, problems):
         if not trusted and not has_agency(page.title, agency):
             continue
         if re.search(topic, flat(page.title)) and not SKIP.search(flat(page.title)):
+            has_annual_files |= bool(files(page, agency, year, kind, project))
             yield page
         matching = []
         for link in page.links:
@@ -243,7 +247,29 @@ def portals(agency, year, kind, project, problems):
             title = flat(child.title)
             if (str(year) in title and re.search(topic, title) and not SKIP.search(title)
                     and (trusted or has_agency(child.title, agency))):
+                has_annual_files |= bool(files(child, agency, year, kind, project))
                 yield child
+    if not has_catalogue or has_annual_files:
+        return
+    # A preconfigured catalogue may be stale or omit a newly published fiscal year.
+    try:
+        alternatives = search_public(agency, year, kind)
+    except ValueError as exc:
+        problems.append(str(exc))
+        return
+    for url in alternatives:
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            page = read_page(url)
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
+        title = flat(page.title)
+        if (has_agency(page.title, agency) and re.search(topic, title)
+                and not SKIP.search(title) and files(page, agency, year, kind, project)):
+            yield page
 
 
 def files(page, agency, year, kind, project):

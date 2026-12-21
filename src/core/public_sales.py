@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 from public_documents import read_document, validate_public_document_url
 from public_g2b import match_g2b
+from note_revisions import save_vault_note
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples" / "public"
 PROC = Path("Market Intelligence") / "Procurement"
@@ -325,8 +326,7 @@ def save_note(vault, report):
     if any(p.is_symlink() for p in [folder, folder.parent, folder.parent.parent, target]):
         raise ValueError("심볼릭 링크에 사업 기록을 쓸 수 없습니다.")
     folder.mkdir(parents=True, exist_ok=True)
-    target.write_text(markdown(report), encoding="utf-8")
-    return target
+    return save_vault_note(target, markdown(report), folder / "Updates")
 
 
 def main(argv=None):

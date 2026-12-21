@@ -243,7 +243,9 @@ def generate_drafts(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="범용 콜드메일·DM 초안 생성기 (근거 교차검증 지원)")
     ap.add_argument("--profile", required=True)
-    ap.add_argument("--leads", required=True, help="후보 CSV 또는 radar 검토 완료 JSON")
+    ap.add_argument("--leads", required=True, help="후보 CSV, radar 검토 JSON 또는 공공 조사 JSON")
+    ap.add_argument("--public-source", choices=("minutes", "plan", "budget"),
+                    help="공공 조사 JSON에서 원문과 사업을 직접 확인한 자료 종류")
     ap.add_argument("--out", required=True)
     ap.add_argument("--date", default=datetime.date.today().strftime("%y%m%d"))
     ap.add_argument("--copy-guard", action="store_true")
@@ -264,8 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         if (_REPO_ROOT / "src/pipelines/draft_inputs.py").is_file():
             import draft_inputs
             args.home = draft_inputs.draft_home(profile, args.home, args.profile)
-            profile, rows = draft_inputs.prepare(profile, args.leads, rows, args.home)
-        elif rows is None or not profile.get("angles"):
+            profile, rows = draft_inputs.prepare(profile, args.leads, rows, args.home,
+                                                 public_source=args.public_source)
+        elif rows is None or not profile.get("angles") or args.public_source:
             raise ValueError("setup.json 또는 조사 보고서를 사용하려면 키트의 outbound.py draft generate를 실행하세요.")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         ap.error(f"초안 입력을 확인하세요. {exc}")

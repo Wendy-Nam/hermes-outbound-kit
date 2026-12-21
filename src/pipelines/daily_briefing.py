@@ -107,7 +107,7 @@ def build_daily_briefing(
             if line.startswith("| sig-"):
                 comp_rows += 1
 
-    stage_line = " · ".join(f"{k} {v}명" for k, v in stage_counts.items())
+    stage_line = " · ".join(f"{k} {v}건" for k, v in stage_counts.items())
     audit_sum = audit["summary"]
     audit_status = "정상 (오류 0건)" if audit["status"] == "ok" else f"점검 필요 (오류 {audit_sum['total_issues']}건)"
 
@@ -115,7 +115,7 @@ def build_daily_briefing(
                 if g2b_ready else "조회 기록 없음")
     summary_text = (
         f"[{today} 아웃바운드 데일리 브리핑]\n"
-        f"- 실사용 리드: {audit_sum['live_crm_leads']}명 ({stage_line})\n"
+        f"- 영업 대상: {audit_sum['live_crm_leads']}건 ({stage_line})\n"
         f"- 승인 대기 미발송 초안: {len(unsent_drafts)}건 (실제 발송 누적 {sent_total}건)\n"
         f"- 나라장터(G2B) 감시: {g2b_text}\n"
         f"{public_text}"
@@ -137,7 +137,7 @@ def build_daily_briefing(
             f"# {today} 영업 데일리 브리핑\n\n"
             f"> 자동 발송 없음 — 오늘 검토할 리드, 발주계획, 시장 신호만 요약했습니다.\n\n"
             f"## 1. 오늘 현황 요약\n"
-            f"- **실사용 CRM 리드**: {audit_sum['live_crm_leads']}명 ({stage_line})\n"
+            f"- **영업 대상**: {audit_sum['live_crm_leads']}건 ({stage_line})\n"
             f"- **승인 대기 초안(미발송)**: {len(unsent_drafts)}건 · **실제 발송 누적**: {sent_total}건\n"
             f"- **나라장터(G2B)**: {g2b_text}\n"
             f"- **경쟁사 시장 신호**: {comp_rows}건\n"

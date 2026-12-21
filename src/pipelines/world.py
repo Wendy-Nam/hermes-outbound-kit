@@ -165,6 +165,24 @@ def rows_of(report):
     return [r for c in report["channels"] for r in c["rows"]]
 
 
+def review_note(value):
+    if isinstance(value, str):
+        return {"fit": strategy._clean(value, optional=True)}
+    if not isinstance(value, dict) or set(value) != {"fit", "url", "quote"}:
+        raise ValueError("검토 의견과 보강 원문 주소·문구를 확인하세요.")
+    fit = strategy._clean(value["fit"], optional=True)
+    url, passage = value["url"], value["quote"]
+    if not isinstance(url, str) or not valid_source(url) or not public_url(url):
+        raise ValueError("보강 원문의 공개 주소를 확인하세요.")
+    if not isinstance(passage, str) or not 12 <= len(passage) <= 220 or world_web.CONTACT.search(passage):
+        raise ValueError("연락처를 제외한 짧은 보강 원문 문구를 사용하세요.")
+    title, body = world_web.clean_page(world_web.web.text(world_web.web.fetch(url, max_bytes=4_200_000)))
+    quotation = " ".join(passage.split())
+    if quotation.casefold() not in f"{title} {body}".casefold():
+        raise ValueError("보강 문구를 원문에서 다시 확인하세요.")
+    return {"fit": fit, "supplemental_url": url, "supplemental_quote": quotation}
+
+
 def shortlist(report, accepted, notes=None):
     """Review today's collection by reference. Notes cannot override source fields."""
     if report["review_state"] != "pending" or report["as_of"] != date.today().isoformat():
@@ -188,7 +206,7 @@ def shortlist(report, accepted, notes=None):
             if not record or record["status"] == "closed":
                 raise ValueError("선택한 원문과 마감을 다시 확인하세요.")
             record["ref"] = row["ref"]
-            record["fit"] = strategy._clean(notes.get(str(row["ref"]),""), optional=True)
+            record.update(review_note(notes.get(str(row["ref"]), "")))
             kept.append(record)
         channel["rows"] = kept
         refresh_markets(channel)
@@ -279,6 +297,8 @@ def outline(report):
                       "다음 확인 · "+r["next_step"], r["evidence_url"]]
             if r.get("fit"):
                 lines.append("검토 의견 · "+r["fit"])
+            if r.get("supplemental_url") and r.get("supplemental_quote"):
+                lines += ["보강 원문 문구 · "+r["supplemental_quote"], r["supplemental_url"]]
             if r.get("deadline"):
                 lines.append("기한 · "+r["deadline"])
     return "\n".join(lines+["",f"제외 {report['excluded']}건 · 자동 발송 없음",""])
@@ -333,7 +353,7 @@ def main(argv=None):
     mode.add_argument("--strategy",help="대화 에이전트가 작성한 JSON 파일 또는 표준 입력 -")
     mode.add_argument("--review",type=Path,help="검토 전 결과 JSON")
     parser.add_argument("--keep",help="관련 원문 번호를 쉼표로 구분하거나 none")
-    parser.add_argument("--notes",type=Path,help="검토 의견 JSON 파일. 자료 번호를 키로 지정")
+    parser.add_argument("--notes",type=Path,help="자료 번호별 검토 의견 JSON. 문자열 또는 fit, url, quote 객체")
     parser.add_argument("--plan",action="store_true",help="채널 선택까지만 실행")
     parser.add_argument("--json",action="store_true")
     parser.add_argument("--save",type=Path,help="조사 JSON 저장")
@@ -351,8 +371,10 @@ def main(argv=None):
             accepted=set() if args.keep=="none" else {int(v) for v in args.keep.split(",")}
             notes=json.loads(args.notes.read_text(encoding="utf-8")) if args.notes else None
             result=shortlist(data,accepted,notes)
-        except FAILURES:
-            parser.error("조사 파일이나 자료 번호를 확인하세요.")
+        except (OSError, TypeError, AttributeError, KeyError, OverflowError, json.JSONDecodeError):
+            parser.error("조사 파일과 보강 원문을 읽을 수 있는지 확인하세요.")
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
         try:
             profile=load_profile(args)

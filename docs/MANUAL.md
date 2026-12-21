@@ -1,7 +1,5 @@
 # 터미널 명령어 매뉴얼
 
-[설치와 업데이트](START.md) · [대화로 영업하기](README.md) · [준비물과 API 키](SERVICES.md)
-
 [제품 설정](#profile-tools) · [자료 수집](#lead-tools) · [초안·답장·미팅](#message-tools) · [영업 관리](#manage-tools) · [파일 형식과 반복 수집](#files) · [문제 해결](#faq) · [스킬과 데이터 처리](reference/SKILLS.md)
 
 [키트 폴더에서 터미널을 열고](START.md#python-확인) 실행하세요. Windows에서는 `python3`을 `py -3`으로, `~/.hermes-outbound`를 실제 설치 경로로 바꾸세요.
@@ -65,8 +63,6 @@ python3 outbound.py profile style --mbox ~/Downloads/Sent.mbox --config setup.js
 # 영업 스킬 설치와 연습용 결과 폴더 생성
 python3 outbound.py setup --config setup.json --offline --no-launch
 ```
-
-[연습 결과 확인과 Hermes 연결](START.md#hermes-install) · [영업 노트 위치](OBSIDIAN.md)
 
 초안 스타일만 빠르게 보고 싶을 때:
 ```sh
@@ -160,10 +156,12 @@ python3 outbound.py profile ats --add "greeting:company-slug:관심회사"
 
 AI에 `overseas discover --review`와 `--keep`으로 선택한 업체를 `overseas-reviewed.json`으로 저장해 달라고 요청하세요. `--mode distributor`는 제휴사와 유통사를, `--mode end_user`는 직접 구매 후보를 가져옵니다.
 
+구축사 홈페이지에서 추가 근거를 찾으면 검토 명령에 `--notes notes.json`을 붙이세요. 선택한 번호를 키로, 각 값에 `fit`(검토 의견), `url`(공개 원문), `quote`(원문에 있는 12~220자의 짧은 구절)를 넣습니다. 키트가 해당 페이지를 읽고 인용문이 일치하는지 확인합니다.
+
 영어 초안이 필요하다면 아래 형식으로 번역을 확인한 제품명을 `product-names.json`에 저장하세요.
 
 ```json
-{"en": "customer support inbox for online stores"}
+{"en": "Shopify returns and exchanges app"}
 ```
 
 ```sh
@@ -199,6 +197,15 @@ python3 outbound.py overseas --mode distributor \
 
 ## 발송 전 검수 · 답장 분석 · 미팅 · 도메인 점검
 
+### 공공 사업의 담당 부서에 문의하기
+
+`public auto --json`으로 저장한 파일에서 기관과 사업명이 일치하는 원문을 확인하세요. 업무계획은 `plan`, 회의록은 `minutes`, 예산은 `budget`을 선택합니다. 아래 명령은 사업명을 근거로 담당자에게 문의하는 한국어 초안을 만듭니다.
+
+```sh
+python3 outbound.py draft generate --profile setup.json --leads ./public.json \
+  --public-source plan --copy-guard --out ./output/inquiry --html ./output/inquiry.html
+```
+
 ### 검토한 국내 후보의 한국어 메일과 LinkedIn 메시지 작성
 
 `setup.json`에 조사와 같은 제품 및 발신 회사와 발신자 이름을 넣으세요. 검토를 마친 국내 조사 결과를 넘기면 초안 JSON·CSV와 근거 링크를 확인할 HTML이 생성됩니다.
@@ -231,6 +238,9 @@ python3 outbound.py replies \
 - `--sync-crm`과 `--vault`를 지정하면 명확한 긍정 답장의 회사명과 담당자 노트 한 건이 일치할 때 `소싱됨`·`컨택함`을 `회신옴`으로 바꿉니다. 여러 노트가 일치하면 `crm_sync` 결과를 보고 직접 확인하세요. 미팅 예약 이후 단계와 발송 횟수는 유지됩니다.
 
 ### 미팅 전 1장 브리핑 · 미팅 후 팔로업 · 발신 도메인 헬스체크
+
+초안 언어가 영어라면 발신자와 미팅 메모도 영어로 확인해 주세요. `meeting post`는 메모의 문장을 후속 메일에 옮깁니다. 담당자와 기한이 맞는지 원문과 대조하세요.
+
 ```sh
 # 미팅 전 1장 브리핑 (볼트 근거 + 회사 홈페이지 요약 + 핵심 질문 3개)
 python3 outbound.py meeting prep --company "알파데이터" --attendee "김팀장" \
@@ -258,7 +268,18 @@ python3 outbound.py health --domain example.com
 
 ## 영업 관리
 
-[키 등록 및 확인](SERVICES.md#keys) · [영업 노트 폴더 열기](OBSIDIAN.md)
+추가 서비스를 쓸 때는 [키 등록 방법](SERVICES.md#keys)을 확인하세요.
+
+### 담당자 없이 기관이나 회사를 보드에 등록하기
+
+공공 조사나 해외 업체 평가 때 `--vault`로 저장한 노트를 선택합니다. 아래 회사명과 파일명은 실제 결과에 맞게 바꾸세요. `--source-note`에는 영업 폴더 기준의 상대 경로를 넣습니다.
+
+```sh
+python3 outbound.py crm track --vault ~/Documents/Hermes-GTM --company "예시기업" \
+  --source-note "Distributors/Candidates/GB-예시기업.md"
+```
+
+공공 사업 노트는 `Market Intelligence/Procurement/Public`, 해외 직접 구매 후보는 `Overseas-B2B/Candidates`에 있습니다. 공공 사업·해외 후보·미팅 노트를 다시 만들 때 기존 내용과 다르면 원래 파일을 보존하고 해당 폴더의 `Updates`에 새 결과를 씁니다. 해외 후보의 `Updates`는 `Candidates` 옆에 있습니다. 반환된 `note` 경로를 `crm stage --note`에 쓰세요. 조직 카드에 직접 메모한 내용과 단계는 재등록해도 남습니다.
 
 ### 영업 단계 변경과 노트 점검
 - LinkedIn 소싱 시 개인 리드는 `LinkedIn/{회사명}/{이름}.md`에 저장되며, **초안 작성(`메시지상태: 미발송`, `연락횟수: 0`)과 실제 발송 이력이 엄격히 분리**됩니다.

@@ -1,16 +1,25 @@
 """Adapt wizard settings and reviewed domestic reports without rewriting the originals."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 import json
 
+from public_documents import validate_public_document_url
+from public_sales import SOURCES, compact
 from radar_web import public_url
 from search_profile import PROFILE_NAME, _dnc_items, _home, _read_profile
 from sources_ats import _norm_company_key
 from sources_kr_jobs import KST, job_deadline_passed
 from workflow import _build_draft_profile, _load_dnc_keys
 import paths
+
+
+PUBLIC_SOURCE_STATUS = {
+    "minutes": {"발언 확인"},
+    "plan": {"사업명 확인"},
+    "budget": {"검토 행 일치", "예산서 대조"},
+}
 
 
 def draft_home(config, home=None, config_path=None):
@@ -69,6 +78,7 @@ def setup_profile(config, home):
         "triggers": {"hire": "{site}에서 ‘{detail}’ 채용 공고를 봤습니다.",
                      "hire_nodetail": "{site}에서 채용 공고를 봤습니다.",
                      "funding": "투자 유치 소식을 봤습니다.",
+                     "public": "{site}에서 ‘{detail}’ 관련 내용을 확인했습니다.",
                      "default": "공개 자료에서 ‘{detail}’ 내용을 봤습니다."},
         "angles": [{"key": "제품 설정", "question": question, "benefit": [benefit],
                     "dm_benefit": benefit, "cta": "편하실 때 답장 주세요.", "dm_cta": "편하게 답장 주세요."}],
@@ -101,18 +111,63 @@ def reviewed_rows(report, today=None):
     return rows
 
 
-def prepare(config, leads_path, csv_rows, home=None, *, config_path=None):
+def public_report_rows(report, source, today=None):
+    """Use one confirmed government document as context for an inquiry."""
+    if (not isinstance(report, dict) or report.get("demo") is not False
+            or report.get("review_required") is not True or report.get("sent") is not False
+            or report.get("eligibility_status") != "not_assessed"):
+        raise ValueError("가상 실습 파일을 제외하고 public auto 또는 public check의 조사 JSON을 사용하세요.")
+    today = today or datetime.now(KST).date()
+    agency, project, year = report["agency"], report["project"], report["year"]
+    if (not agency.strip() or not project.strip() or type(year) is not int or not 2000 <= year <= 2100
+            or date.fromisoformat(report["as_of"]) > today):
+        raise ValueError("공공 조사 보고서의 기관명, 사업명, 회계연도와 검토 기준일을 확인하세요.")
+    if report["action"] in {"마감·취소", "신규 구매 제외", "기존 사용 여부 확인", "공고 상태 대조", "발주 상태 확인"}:
+        raise ValueError("신규 제안을 보류할 사업입니다. 최신 공고와 사업 상태를 확인하세요.")
+    bids = [row for row in report["docs"]["g2b"].get("records", [])
+            if row["stage"] == "bid_notice"]
+    if bids and all(row["status"] in {"closed", "cancelled"}
+                    or job_deadline_passed(row.get("expected_period"), today) for row in bids):
+        raise ValueError("조사에 포함된 입찰공고가 마감됐습니다. 최신 공고를 확인하세요.")
+    document = report["docs"][source]
+    if document["status"] not in PUBLIC_SOURCE_STATUS[source]:
+        raise ValueError("선택한 문서에서 사업을 확인하지 못했습니다. 원문을 대조한 자료를 골라 주세요.")
+    url = validate_public_document_url(document["source"])
+    quotes = document.get("quotes", [])
+    if source == "budget" and document.get("history"):
+        latest = document["history"][-1]
+        if validate_public_document_url(latest["source"]) != url:
+            raise ValueError("최신 예산 근거의 원문 주소가 보고서와 다릅니다.")
+        quotes = [latest["quote"]]
+    project_quotes = [q for q in quotes if compact(project) in compact(q)]
+    if not project_quotes:
+        raise ValueError("선택한 원문의 인용문과 사업명이 일치하는지 확인하세요.")
+    return [{
+        "id": "public-1", "lead": agency, "signal": "public", "site": SOURCES[source][0],
+        "detail": project, "evidence_url": url, "evidence_excerpt": " ".join(project_quotes[0].split()),
+        "evidence_date": document.get("date") or "",
+    }]
+
+
+def prepare(config, leads_path, csv_rows, home=None, *, config_path=None, public_source=None):
     root = draft_home(config, home, config_path)
     wizard = "angles" not in config
     profile = setup_profile(config, root) if wizard else config
     if not profile.get("angles"):
         raise ValueError("작성 양식의 angles 목록이 비어 있습니다.")
+    if public_source and (csv_rows is not None or not wizard):
+        raise ValueError("공공 보고서에는 setup.json과 public auto 또는 public check에서 만든 JSON을 사용하세요.")
     rows = csv_rows
     if rows is None:
         report = json.loads(Path(leads_path).read_text(encoding="utf-8-sig"))
-        if wizard and isinstance(report, dict) and report.get("product") != profile["product"]:
-            raise ValueError("제품 설정과 검토 보고서의 제품이 다릅니다. 같은 제품으로 다시 조사하세요.")
-        rows = reviewed_rows(report)
+        if public_source:
+            rows = public_report_rows(report, public_source)
+        else:
+            if isinstance(report, dict) and "docs" in report and "agency" in report:
+                raise ValueError("공공 보고서의 원문을 확인한 뒤 --public-source minutes, plan, budget 중 하나를 지정하세요.")
+            if wizard and isinstance(report, dict) and report.get("product") != profile["product"]:
+                raise ValueError("제품 설정과 검토 보고서의 제품이 다릅니다. 같은 제품으로 다시 조사하세요.")
+            rows = reviewed_rows(report)
     denied = draft_denied(config, root)
     allowed = []
     today = datetime.now(KST).date()

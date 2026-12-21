@@ -122,6 +122,12 @@ def _record(row, as_of, review):
     details = " · ".join(filter(None, [_text(row.get("stage")), *dates]))
     pending = ' <span class="tag pending">판단 대기</span>' if review == "pending" else ""
     source = _source(row.get("evidence_url")) or '<span class="meta">표시 가능한 원문 링크 없음</span>'
+    supplemental = _source(row.get("supplemental_url"))
+    supplement = (
+        f'<p class="quote"><strong>보강 원문</strong>{_text(row["supplemental_quote"])}</p>'
+        f'<p class="source">{supplemental}</p>'
+        if supplemental and row.get("supplemental_quote") else ""
+    )
     role = ROLE.get(row.get("role"), "역할 미확인")
     role_tag = f'<span class="tag">{_text(role)}</span>' if role != decision else ""
     return f"""<article class="record {state}">
@@ -134,7 +140,7 @@ def _record(row, as_of, review):
       <p class="quote"><strong>원문에서 확인한 내용</strong>{_text(row.get("quote"))}</p>
       {f'<p class="meta">{context}</p>' if context else ''}
       <dl class="details">{fit}{follow_up}</dl>
-      <p class="source">{source}</p>
+      <p class="source">{source}</p>{supplement}
     </article>"""
 
 
