@@ -114,8 +114,7 @@ def check_doc(kind, source, agency, project, year, keyword="", line=""):
 
 def choose(docs, records):
     quotes = " ".join(docs["minutes"]["quotes"]) if docs["minutes"]["status"] == "발언 확인" else ""
-    # A prior purchase takes precedence for prospecting, but a later closed notice
-    # must never appear as an opportunity to sell an upgrade.
+    # Keep bid status separate from any signs of existing use in council minutes.
     bids = [r for r in records if r["stage"] == "bid_notice"]
     if bids and all(r["status"] in {"closed", "cancelled"} for r in bids):
         return "마감·취소", "현재 공고는 신규 대상에서 빼고 재공고 여부만 확인하세요."
@@ -137,7 +136,11 @@ def choose(docs, records):
         return "사전규격 검토", "규격과 의견 제출 기한을 확인하세요. 입찰공고는 아직 확인되지 않았습니다."
     if records:
         return "발주계획 추적", "발주 예정 시기와 사업 범위를 확인하고 실제 공고를 기다리세요."
-    if docs["budget"]["status"] == "검토 행 일치":
+    if docs["budget"]["status"] == "복수 후보":
+        return "소관 부서 확인", "같은 이름의 예산 행이 여러 파일에서 발견됐습니다. 업무계획에 나온 담당 부서와 대조하세요."
+    if docs["budget"]["status"] == "예산 변동 재검토":
+        return "예산 변동 재검토", "직전 예산과 추경의 기정액이 다릅니다. 변경 내역이 확인될 때까지 금액 판단을 보류하세요."
+    if docs["budget"]["status"] in {"검토 행 일치", "예산서 대조"}:
         return "발주 여부 확인", "나라장터에서 같은 사업의 발주계획과 공고를 확인하세요."
     if docs["plan"]["status"] == "사업명 확인":
         return "예산 확인", "해당 연도 확정예산서에서 사업별 금액과 추경 변경 여부를 확인하세요."
@@ -157,16 +160,64 @@ def load_g2b(path):
     return data
 
 
+def won(amount):
+    return f"{amount//100_000_000:,}억 원" if amount and amount % 100_000_000 == 0 else f"{amount:,}원"
+
+
+def comparison(docs, project, year):
+    """Compare only explicit amounts next to the project. Never sum plans and appropriations."""
+    history = docs["budget"].get("history")
+    if not history:
+        return []
+    latest = history[-1]
+    result = [f"{year}년 {latest['label']}에서 확인한 사업 예산은 {won(latest['amount_won'])}입니다."]
+    if latest["prior_won"] is not None:
+        delta = latest["amount_won"] - latest["prior_won"]
+        mentions = " ".join(docs["minutes"]["quotes"])
+        match = re.search(re.escape(compact(project)) + r"(?:사업)?([0-9,]+)억원", compact(mentions))
+        if match and int(match[1].replace(",", "") or 0) * 100_000_000 == delta:
+            result.append(f"회의록의 {match[1]}억 원은 {latest['label']} 증액분과 일치합니다. 직전 예산은 {won(latest['prior_won'])}입니다.")
+    if docs["plan"]["status"] == "사업명 확인":
+        plan = compact(" ".join(docs["plan"]["quotes"]))
+        total = re.search(r"(20\d{2})[~∼～-](20\d{2})/([0-9,]+)억원", plan)
+        if total and int(total[1]) <= year <= int(total[2]) and total[1] != total[2]:
+            result.append(f"업무계획서의 {total[3]}억 원은 {total[1]}~{total[2]}년 전체 사업비입니다.")
+        million = re.search(r"소요예산[:：]([0-9,]+)백만원", plan)
+        if million and int(million[1].replace(",", "") or 0) == (latest["amount_won"] + 500000) // 1000000:
+            result.append(f"업무계획서의 {million[1]}백만 원은 예산서 금액을 백만 원 단위로 반올림한 값과 일치합니다.")
+    return result
+
+
 def check(args):
     agency, project, year = clean(args.agency), clean(args.project), args.year
     if not (1 <= len(agency) <= 100 and 2 <= len(project) <= 160 and 2000 <= year <= 2100):
         raise ValueError("기관명, 사업명(2~160자), 회계연도(2000~2100)를 확인하세요.")
+    if args.command == "auto":
+        agency = re.sub(r"(?<=[시군구도])청$", "", agency)
+        if agency == "서울시":
+            agency = "서울특별시"
     if args.keyword and not (2 <= len(clean(args.keyword)) <= 100):
         raise ValueError("회의록 검색어는 2~100자입니다.")
     if args.budget_line and (not args.budget or len(args.budget_line) > 180):
         raise ValueError("확정예산서 원문과 검토한 한 행(180자 이하)을 함께 지정하세요.")
     docs = {k: check_doc(k, getattr(args, k), agency, project, year, args.keyword, args.budget_line)
             for k in ("minutes", "plan", "budget")}
+    if args.command == "auto":
+        from concurrent.futures import ThreadPoolExecutor
+        from public_archives import research
+        from public_discovery import find_minutes
+
+        if args.as_of != datetime.now(KST).date():
+            raise ValueError("자동 조사는 현재 공개된 자료만 대조합니다. 과거 기준일은 check로 지정하세요.")
+        if not 2 <= len(agency) <= 60 or len(project)>100 or year>2099:
+            raise ValueError("공개 기관명 2~60자, 사업명 2~100자, 대상 연도 2000~2099를 사용하세요.")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = {k: pool.submit(research, agency, year, project, k)
+                    for k in ("plan", "budget") if not getattr(args, k)}
+            if not args.minutes:
+                jobs["minutes"] = pool.submit(find_minutes, agency, project, year, args.keyword)
+            for k, job in jobs.items():
+                docs[k] = job.result()
     if args.existing_reviewed:
         if docs["minutes"]["status"] != "발언 확인":
             raise ValueError("기존 사용을 확인하려면 대상 사업의 회의록 발언을 먼저 대조하세요.")
@@ -189,7 +240,17 @@ def check(args):
         info += " 일부 조회가 실패했습니다."
     docs["g2b"] = {"status": f"{len(records)}건 대조" if records else "미확인",
                    "quotes": [], "source": "", "note": info, "records": records}
+    if getattr(args, "notice", ""):
+        from public_package import related_notice
+        package = related_notice(args.notice, agency, project, year, args.as_of)
+        docs["g2b"]["package"] = package
+        if not records:
+            docs["g2b"]["status"] = package["status"]
+            docs["g2b"]["note"] = "검색으로 찾은 개별 공고입니다. 전체 사업의 낙찰·계약이나 다른 발주 여부는 미확인입니다."
+            if package["status"] == "관련 공고 마감" and action == "발주 여부 확인":
+                action, reason = "다른 발주 확인", "확인한 개별 공고는 마감됐습니다. 사업 예산 전체를 영업 기회로 잡지 말고 다른 품목의 공고를 따로 확인하세요."
     return dict(agency=agency, project=project, year=year, as_of=args.as_of.isoformat(),
+                comparison=comparison(docs, project, year),
                 demo=args.command=="demo" or bool(path and path.resolve() == (SAMPLES/"records.json").resolve()), action=action, reason=reason, docs=docs,
                 search=search_links(agency, project, year), review_required=True, sent=False,
                 eligibility_status="not_assessed")
@@ -204,11 +265,23 @@ def markdown(report):
     lines = ["# " + ("[가상 실습] " if report["demo"] else "") + md(name), "",
              f"검토 기준일 {report['as_of']} · 자격 미판정 · 자동 발송 없음", "",
              f"**{report['action']}**  ", report["reason"], ""]
+    if report.get("comparison"):
+        lines += ["## 금액 대조", ""] + ["- " + md(t) for t in report["comparison"]] + [""]
     for key, (label, question) in SOURCES.items():
         doc = report["docs"][key]
         lines += [f"## {label} · {question}", "", f"**{doc['status']}**  ", doc["note"], ""]
         for quote in doc["quotes"]:
             lines.extend(["> " + md(quote), ""])
+        for item in doc.get("candidates", []):
+            lines.append(f"- [{md(item['file'])} · PDF {item['page']}쪽](<{item['source']}#page={item['page']}>)")
+        for row in doc.get("history", []):
+            lines.extend([f"- [{row['label']} · {md(row['file'])} · PDF {row['page']}쪽](<{row['source']}#page={row['page']}>) · **{row['amount_won']:,}원**",
+                          f"  - {md(row['quote'])} · {md(row['unit'])} · {md(row['basis'])}"])
+        if doc.get("index"):
+            lines.append(f"[공식 게시 페이지](<{doc['index']}>)")
+        if doc.get("package"):
+            package = doc["package"]
+            lines += [f"[{package['status']}](<{package['source']}>)", *["> "+md(q) for q in package["quotes"]], package["note"]]
         source = doc["source"]
         if source:
             lines.append(f"[원문](<{source}>)" if source.startswith("https://") else "로컬 자료 · " + md(source))
@@ -247,7 +320,7 @@ def main(argv=None):
     search = commands.add_parser("search", help="지방의정포털 검색과 원문 대조")
     search.add_argument("keyword", help="공개해도 되는 사업·문제 키워드")
     search.add_argument("--limit", type=int, default=5, help="첫 페이지에서 확인할 원문 수 (1~10)")
-    review = commands.add_parser("check", help="한 기관의 사업 한 건을 네 자료에서 대조")
+    review = argparse.ArgumentParser(add_help=False)
     review.add_argument("--agency", required=True, help="기관명")
     review.add_argument("--project", required=True, help="사업명")
     review.add_argument("--year", type=int, required=True, help="회계연도")
@@ -259,15 +332,18 @@ def main(argv=None):
     review.add_argument("--g2b", help="나라장터 감시 원장 또는 조회 JSON")
     review.add_argument("--vault", help="Obsidian 볼트에서 나라장터를 읽고 사업별 검토 노트 갱신")
     review.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(KST).date())
+    manual = commands.add_parser("check", parents=[review], help="지정한 자료만 대조")
+    auto = commands.add_parser("auto", parents=[review], help="기관명·사업명·연도로 회의록과 업무계획서, 예산서 자동 조사")
+    auto.add_argument("--notice", help="에이전트가 별도로 찾은 나라장터 공개 공고 PDF 주소")
     demo = commands.add_parser("demo", help="가상 사례로 공개자료 네 종류 비교 (오프라인)")
     demo.set_defaults(agency="해솔시", project="민원 자동 분류 시스템", year=2027,
                       as_of=date(2027, 3, 5), minutes=str(SAMPLES/"minutes.md"),
                       plan=str(SAMPLES/"plan.md"), budget=str(SAMPLES/"budget.md"),
                       budget_line="민원 자동 분류 시스템 150,000,000원",
                       g2b=str(SAMPLES/"records.json"), vault=None, keyword="", existing_reviewed=False)
-    for sub in (review, demo):
+    for sub in (manual, auto, demo):
         sub.add_argument("--html", help="한 페이지 보고서를 저장할 .html 경로")
-    for sub in (search, review, demo):
+    for sub in (search, manual, auto, demo):
         sub.add_argument("--json", action="store_true", help="JSON 출력")
     args = parser.parse_args(argv)
     try:
@@ -287,7 +363,7 @@ def main(argv=None):
             dest = Path(args.html).expanduser()
             if dest.suffix.lower() != ".html" or dest.is_symlink():
                 raise ValueError("--html에는 .html 파일 경로를 지정하세요.")
-            if args.command == "check" and any(dest.resolve() == Path(s).expanduser().resolve()
+            if args.command != "demo" and any(dest.resolve() == Path(s).expanduser().resolve()
                     for s in [args.minutes, args.plan, args.budget, args.g2b] if s and "://" not in s):
                 raise ValueError("보고서를 입력 자료와 다른 경로에 저장하세요.")
             dest.parent.mkdir(exist_ok=True, parents=True)

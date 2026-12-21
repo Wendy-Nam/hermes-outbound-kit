@@ -82,14 +82,18 @@ def _parse_rows(page: str, limit: int) -> list[dict[str, str]]:
     return candidates
 
 
-def _excerpt(body: str, keyword: str, day: str) -> str:
-    body = " ".join(body.split())
-    date_match = _MEETING_DATE.search(body[:2000])
+def _header_date(header: str) -> str:
+    date_match = _MEETING_DATE.search(header)
     try:
         meeting_day = date(*map(int, date_match.groups())).isoformat() if date_match else ""
     except ValueError:
         meeting_day = ""
-    if meeting_day != day:
+    return meeting_day
+
+
+def _excerpt(body: str, keyword: str, day: str) -> str:
+    body = " ".join(body.split())
+    if _header_date(body[:2000]) != day:
         raise ValueError("검색 목록과 원문의 회의 날짜를 대조할 수 없습니다.")
     hit = re.search(re.escape(keyword), body, re.IGNORECASE)
     if not hit:
@@ -114,3 +118,90 @@ def discover(keyword: str, limit: int = 5) -> list[dict[str, str]]:
         except ValueError as exc:
             row["error"] = str(exc)
     return candidates
+
+
+def _council_name(agency: str) -> str:
+    name = re.sub(r"\s+", "", agency)
+    name = re.sub(r"(?<=[시도군구])청$", "", name)
+    return name if name.endswith("의회") else name + "의회"
+
+
+def _matches_council(listed: str, council: str) -> bool:
+    words = listed.split()
+    return any("".join(words[start:]) == council for start in range(len(words)))
+
+
+def _project_quotes(body: str, project: str, keyword: str) -> list[str]:
+    words = re.compile(re.escape(project), re.IGNORECASE)
+    excerpts = []
+    for match in words.finditer(body):
+        excerpt = body[max(0, match.start() - 70):match.end() + 70].strip()
+        if excerpt not in excerpts:
+            excerpts.append(excerpt)
+    if keyword:
+        excerpts.sort(key=lambda excerpt: keyword.casefold() in excerpt.casefold(), reverse=True)
+    return excerpts[:3]
+
+
+def find_minutes(agency: str, project: str, year: int, keyword: str = "") -> dict:
+    """Look for the exact public project in meeting minutes from its council and year."""
+    from public_documents import read_document
+
+    agency, project, keyword = (" ".join(text.split()) for text in (agency, project, keyword))
+    if not agency or len(agency) > 100 or not 2 <= len(project) <= 100 or len(keyword) > 100:
+        raise ValueError("기관명과 사업명은 100자 이내로 입력하고, 사업명은 2자 이상 입력하세요.")
+    if not isinstance(year, int) or not 2000 <= year <= 2099:
+        raise ValueError("회의 연도를 2000~2099년 사이로 입력하세요.")
+
+    council = _council_name(agency)
+    queries = [f"{agency} {keyword}"] if keyword else []
+    queries.extend((f"{agency} {project}", project))
+    checked = set()
+    failed_searches = failed_reads = read_count = 0
+    for query in dict.fromkeys(queries):
+        try:
+            rows = _parse_rows(_search_page(query), MAX_RESULTS)
+        except ValueError:
+            failed_searches += 1
+            continue
+
+        for row in rows:
+            if (
+                row["url"] in checked
+                or not row["date"].startswith(f"{year}-")
+                or not _matches_council(row["council"], council)
+            ):
+                continue
+            checked.add(row["url"])
+            try:
+                body = " ".join(read_document(row["url"]).split())
+            except ValueError:
+                failed_reads += 1
+                continue
+            header = body[:2000]
+            header_day = _MEETING_DATE.search(header)
+            if (
+                not header_day
+                or _header_date(header) != row["date"]
+                or not re.search(r"(?<!\w)" + re.escape(council) + r"(?!\w)", header[:header_day.start()])
+            ):
+                failed_reads += 1
+                continue
+            read_count += 1
+            quotes = _project_quotes(body[header_day.end():], project, keyword)
+            if quotes:
+                return {
+                    "status": "발언 확인",
+                    "source": row["url"],
+                    "quotes": quotes,
+                    "note": "회의록에서 같은 기관·연도·사업명을 확인했습니다.",
+                    "date": row["date"],
+                }
+
+    failed = failed_searches == len(set(queries)) or (failed_reads > 0 and read_count == 0)
+    note = "지방의정포털 검색 결과 또는 회의록 원문을 확인할 수 없었습니다." if failed else (
+        "첫 검색 페이지 범위에서 같은 기관·연도·사업명의 발언을 확인하지 못했습니다."
+    )
+    if not failed and (failed_searches or failed_reads):
+        note += " 검색 결과나 원문 일부는 읽을 수 없었습니다."
+    return {"status": "열람 실패" if failed else "미확인", "source": "", "quotes": [], "note": note, "date": ""}

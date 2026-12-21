@@ -18,9 +18,12 @@
 ```sh
 python3 outbound.py public demo --html demo.html
 python3 outbound.py public search 전산장비 --limit 5
+python3 outbound.py public auto --agency 춘천시 --year 2026 --project "신북 반다비 체육센터 건립" --html review.html
 ```
 
-회의록은 공개 포털에서 검색합니다. 업무계획서와 예산서는 공식 URL이나 파일을 지정하고, 나라장터는 기존 감시 원장과 연결합니다. 검토 결과를 Obsidian 일일 브리핑에서 다시 볼 수 있습니다.
+`public auto`는 지방의회 회의록과 지자체 업무계획서·본예산서·추경 자료를 직접 찾습니다. PDF를 읽으려면 Poppler의 `pdftotext`가 필요합니다. 나라장터는 기존 감시 원장과 연동하거나 에이전트가 찾은 개별 공고를 따로 검증합니다. 검토 결과를 Obsidian 일일 브리핑에서 다시 볼 수 있습니다.
+
+[공공·민간 영업 자료 5곳](docs/SALES-SOURCES.md)에서 발주 예정 분기, 공장 입주 희망 기업, 기업이 쓰는 업무 도구를 찾는 방법도 확인하세요.
 
 ## 3분 만에 시작하기 (가장 쉬운 순서)
 

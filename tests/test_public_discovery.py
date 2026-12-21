@@ -73,3 +73,56 @@ class PublicDiscoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 discovery.discover("유지보수", limit=100)
         page.assert_not_called()
+
+
+class FindMinutesTests(unittest.TestCase):
+    def test_research_returns_only_exact_project_from_verified_council_and_date(self):
+        def fallback_search(query):
+            if query != "신북 체육센터 건립":
+                return search_page()
+            rows = [
+                {"row": '<input value="회의록┼본회의┼인천광역시 A구의회┼2026-12-17┼┼CLIKR19">'},
+                {"row": '<input value="회의록┼본회의┼A시의회┼2025-12-17┼┼CLIKR29">'},
+                {"row": '<input value="회의록┼본회의┼강원특별자치도 A시의회┼2026-12-17┼┼CLIKR39">'},
+            ]
+            return "var result = eval(" + json.dumps(
+                [{"collection": "minutes", "list": rows}], ensure_ascii=False
+            ) + ")"
+
+        body = (
+            "A시의회 본회의 2026년 12월 17일 ○ 위원장 "
+            "다음은 신북\n 체육센터 건립 검토입니다. 신북 체육센터 건립에 13억 원을 요청했습니다."
+        )
+        with (
+            patch.object(discovery, "_search_page", side_effect=fallback_search) as search,
+            patch("public_documents.read_document", return_value=body) as read,
+        ):
+            result = discovery.find_minutes("A시청", "신북 체육센터 건립", 2026, "공공체육")
+        self.assertEqual(search.call_count, 3)
+        read.assert_called_once_with(discovery.VIEW_URL + "CLIKR39")
+        self.assertEqual(result["status"], "발언 확인")
+        self.assertEqual(result["date"], "2026-12-17")
+        self.assertIn("13억 원을 요청", result["quotes"][0])
+
+    def test_research_reports_wrong_document_header_as_unreadable(self):
+        with (
+            patch.object(discovery, "_search_page", return_value=search_page("CLIKR123")),
+            patch("public_documents.read_document", return_value="B시의회 2026년 12월 17일 신북 체육센터 건립"),
+        ):
+            result = discovery.find_minutes("A시", "신북 체육센터 건립", 2026)
+        self.assertEqual(result["status"], "열람 실패")
+        self.assertEqual(result["quotes"], [])
+
+    def test_research_rejects_a_similar_project(self):
+        with (
+            patch.object(discovery, "_search_page", return_value=search_page("CLIKR123")),
+            patch("public_documents.read_document", return_value="A시의회 2026년 12월 17일 다른 체육센터 건립"),
+        ):
+            result = discovery.find_minutes("A시", "신북 체육센터 건립", 2026)
+        self.assertEqual(result["status"], "미확인")
+        self.assertEqual(result["source"], "")
+
+    def test_research_reports_failed_portal(self):
+        with patch.object(discovery, "_search_page", side_effect=ValueError("접근 제한")):
+            result = discovery.find_minutes("A시", "신북 체육센터 건립", 2026)
+        self.assertEqual(result["status"], "열람 실패")

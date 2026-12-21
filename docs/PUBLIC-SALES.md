@@ -23,7 +23,32 @@ python3 outbound.py public demo --html demo.html
 
 > 공공영업용으로 지방의회 회의록에서 전산장비 교체 수요를 찾아줘. 장애나 수리 비용도 검색해 줘. 기관별 업무계획서, 확정예산서, 나라장터에서 같은 사업인지 확인하고, 원문과 다음 질문을 정리해 줘. 다른 기관 사례나 이미 산 장비는 구분해 줘. 확인이 안 된 자료는 미확인으로 남겨 줘.
 
-키트의 `korean-public-research` 스킬이 조사 순서를 안내합니다. 웹 검색을 쓸 수 있는 에이전트가 지자체별 업무계획·예산 공개 페이지를 찾습니다. 명령만 실행할 때는 아래와 같이 원문 주소나 파일을 지정합니다. 설정 화면의 일반 입찰 감시와 별도로 실행하는 기능입니다.
+키트의 `korean-public-research` 스킬은 기관명과 사업명을 좁힌 뒤 아래 자동 조사를 실행합니다. 자동 검색에서 빠진 의회·계획·예산 자료와 분할 발주 공고는 웹 검색이 가능한 에이전트가 직접 찾습니다.
+
+## 원문 주소 없이 시작하기
+
+```sh
+python3 outbound.py public auto --agency 춘천시 --year 2026 --project "신북 반다비 체육센터 건립" --html review.html
+python3 outbound.py public auto --agency 서울특별시 --year 2026 --project "아이 키우기 좋은 기업 지원" --keyword "워라밸 포인트제" --html seoul.html
+```
+
+`--keyword`는 회의록 검색을 돕는 선택 항목입니다. `--vault`를 붙이면 같은 볼트의 나라장터 기록과 대조하고 브리핑용 노트를 저장합니다. `--json`으로 확인한 주소, 쪽수, 표 단위, 숫자 열과 증감 내역을 받습니다. 실시간 자동 조사는 현재 공개된 자료를 읽습니다. 회계연도는 문서의 대상 연도입니다.
+
+### 실제 실행에서 확인한 것
+
+| 사례 | 자료 대조 결과 |
+|---|---|
+| 춘천시 신북 반다비 체육센터 | [업무계획](https://www.chuncheon.go.kr/cityhall/administrative-info/municipal-info/chuncheon-major-administration/major-plan/) PDF 21쪽의 132억 원은 2023~2027년 총액입니다. [예산서](https://www.chuncheon.go.kr/cityhall/administrative-info/housekeeping/budget-statement/2026/)의 2026년 본예산 28억 원은 1차 추경에 38억 원, 2차 추경에 51억 원이 됐습니다. [회의록](https://clik.nanet.go.kr/minutes/viewer.do?collection=minutes&DOCID=CLIKR1793261055063733)의 13억 원은 2차 증액분과 일치합니다. |
+| 서울특별시 아이 키우기 좋은 기업 지원 | [여성가족실 계획서](https://news.seoul.go.kr/welfare/archives/577554) PDF 21쪽의 928백만 원은 [세출예산서](https://news.seoul.go.kr/gov/archives/574426) 여성가족실 PDF 6쪽의 928,105천 원을 백만 원 단위로 반올림한 금액과 일치합니다. 추경에서 같은 이름을 찾지 못했으므로 본예산으로 표시합니다. |
+
+춘천시의 [보일러 공고 PDF](https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01625195&bidPbancOrd=000&fileSeq=2&fileType=&prcmBsneSeCd=01)는 에이전트가 별도로 웹 검색한 사례입니다. 에이전트가 `--notice`로 원문 주소를 전달하면 기관·공고일·건명·금액·마감일을 검증합니다. 해당 공고의 기초금액 86,069,000원은 보일러 구매·설치 범위만 포함합니다. 공고 제출 기한은 2026년 7월 15일 10시였습니다.
+
+### 어디까지 자동으로 확인하나요?
+
+- 서울특별시·춘천시·군산시는 연도별 공개 목록에서 해당 연도 첨부파일을 찾습니다. 그 외 기관은 네이버에 기관명·연도·문서 종류를 전송해 공식 사이트 후보를 찾습니다. 지방의정포털에는 공개 사업명과 기관명, 선택한 검색어를 보냅니다. 비공개 키워드는 사용하지 마세요.
+- 같은 기관의 공개 목록과 연결된 HTTPS `go.kr` 문서를 대상으로 합니다. 사업명과 연도, 예산서의 열 순서, 단위와 증감 산식을 확인합니다. 본예산과 추경 이력이 맞지 않으면 재검토로 남깁니다. 공식 예산서 게시본 기준이며 간주처리·전용·실집행 등은 별도 확인 대상입니다.
+- 검색 범위는 회의록 첫 페이지 최대 3회, 계획 PDF 6개, 본예산 PDF 9개, 추경 최대 5회에 회차별 PDF 12개입니다. 같은 이름이 확인 범위의 다른 파일에도 있으면 ‘복수 후보’로 남깁니다. 일치한 파일을 찾은 경우 우선순위 상위 3개 파일까지만 중복을 확인하므로 다른 부서에 같은 이름의 사업이 있을 수 있습니다. PDF는 Poppler의 `pdftotext`를 사용합니다. 16MB 초과, 스캔, 한글 전용 문서, 동적 첨부, 표 양식 차이와 기관별 공개 방식 때문에 미확인으로 남을 수 있습니다. 검색 실패는 예산이 없다는 뜻이 아닙니다.
+- `public check`는 기존과 같이 명시한 원문과 파일만 검토합니다. `public auto`도 이미 확인한 원문이 있다면 해당 자료만 직접 지정할 수 있습니다. 자동 조사에서는 예산 행을 수동 입력할 필요가 없습니다.
 
 ## 직접 조사하기
 
@@ -47,7 +72,7 @@ python3 outbound.py public check --agency 원주시 --year 2027 --project "로�
 
 ### 3. 계획과 금액 대조하기
 
-업무계획서와 예산서는 기관별 게시 장소가 달라 직접 지정합니다. 회의록에서만 표현이 다르면 `--keyword`를 붙입니다. 검토할 때마다 해당 사업의 자료를 한 명령에 함께 넣으세요. 아래는 네 자료를 한꺼번에 연결하는 **가상 자료 실습**입니다.
+아래는 이미 가지고 있는 자료로 재현하는 수동 검토 방법입니다. 회의록에서만 표현이 다르면 `--keyword`를 붙입니다. 검토할 때마다 해당 사업의 자료를 한 명령에 함께 넣으세요. 아래는 네 자료를 한꺼번에 연결하는 **가상 자료 실습**입니다.
 
 ```sh
 python3 outbound.py public check --agency 해솔시 --project "민원 자동 분류 시스템" --year 2027 --as-of 2027-03-05 --minutes samples/public/minutes.md --plan samples/public/plan.md --budget samples/public/budget.md --budget-line "민원 자동 분류 시스템 150,000,000원" --g2b samples/public/records.json --html practice.html

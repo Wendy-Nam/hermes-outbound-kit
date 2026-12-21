@@ -141,6 +141,20 @@ def _procurement_record(row: dict, stage_label: str, status_label: str, demo: bo
       </dl>{link}</article>"""
 
 
+def _budget_history(rows):
+    chunks = []
+    for row in rows:
+        prior = row["prior_won"]
+        delta = "" if prior is None else f" · 증감 {row['amount_won']-prior:+,}원"
+        url = row["source"] + "#page=" + str(row["page"])
+        chunks.append(f"""<article class="record">
+          <h4>{_text(row['label'])}　{row['amount_won']:,}원 <span class="notice">{delta}</span></h4>
+          <div class="note">{_text(row['file'])} · {_text(row['basis'])} · 단위 {_text(row['unit'])}</div>
+          <blockquote>{_text(" ".join(row['quote'].split()))}</blockquote>
+          {_anchor(url, "예산서 PDF " + str(row["page"]) + "쪽")}</article>""")
+    return "".join(chunks)
+
+
 def render_html(report: dict) -> str:
     """Render the result of public_sales.check without scripts or hosted assets."""
     from public_sales import SOURCES, STAGES, STATUSES
@@ -151,9 +165,9 @@ def render_html(report: dict) -> str:
         doc = report["docs"][key]
         source = doc.get("source", "")
         status = doc["status"]
-        verified = key == "budget" and status == "검토 행 일치"
+        verified = key == "budget" and status in {"검토 행 일치", "예산서 대조"}
         card_class = "card verified-budget" if verified else "card"
-        pill_class = "pill" if status in {"미확인", "열람 실패"} else "pill confirmed"
+        pill_class = "pill" if status in {"미확인", "열람 실패", "복수 후보", "예산 변동 재검토", "관련 공고 마감"} else "pill confirmed"
         if key == "g2b":
             evidence = "".join(
                 _procurement_record(row, STAGES.get(row["stage"], row["stage"]),
@@ -162,12 +176,27 @@ def render_html(report: dict) -> str:
             )
         else:
             evidence = "".join(f"<blockquote>{_text(quote)}</blockquote>" for quote in doc.get("quotes", []))
+        if doc.get("history"):
+            evidence = _budget_history(doc["history"])
+            source = ""
+        for item in doc.get("candidates", []):
+            evidence += _anchor(item["source"] + "#page=" + str(item["page"]), item["file"] + " 원문") + "　"
+        if doc.get("package"):
+            package = doc["package"]
+            evidence += "".join(f"<blockquote>{_text(q)}</blockquote>" for q in package["quotes"])
+            evidence += f'<p class="note">{_text(package["note"])}</p>' + _anchor(package["source"], "개별 공고 PDF")
+        if doc.get("date"):
+            evidence = f'<time class="note">{_text(doc["date"])}</time>' + evidence
         link = ""
         if not demo:
             if source:
+                if doc.get("page"):
+                    source += "#page=" + str(doc["page"])
                 link = _anchor(source, f"{label} 원문")
                 if "://" not in source:
                     link = f'<p class="note">사용한 파일 {_text(source)}</p>'
+            if doc.get("index"):
+                link += "　" + _anchor(doc["index"], "공식 게시 페이지")
             if not link and status in {"미확인", "열람 실패"}:
                 link = _anchor(report.get("search", {}).get(SEARCH_LABELS[key], ""), f"{label} 검색", search=True)
         cards.append(
@@ -175,6 +204,9 @@ def render_html(report: dict) -> str:
             f'<span class="{pill_class}">{_text(status)}</span></div>'
             f'<h3>{_text(question)}</h3>{evidence}<p class="note">{_text(doc["note"])}</p>{link}</section>'
         )
+    summary = "".join(f'<div>{_text(t)}</div>' for t in report.get("comparison", []))
+    if summary:
+        summary = '<section class="card" style="margin-top:14px"><h3>금액 대조</h3>' + summary + '</section>'
     demo_badge = '<span class="demo">가상 자료</span>' if demo else ""
     return f"""<!doctype html>
 <html lang="ko">
@@ -197,7 +229,7 @@ def render_html(report: dict) -> str:
     <div><div class="label">다음에 확인할 일</div><h2 id="action-title">{_text(report['action'])}</h2></div>
     <p>{_text(report['reason'])}</p>
   </section>
-  <div class="evidence">{''.join(cards)}</div>
+  {summary}<div class="evidence">{''.join(cards)}</div>
   <footer>공개 자료를 대조한 결과입니다. 입찰 참가 자격과 최신 공고의 변경 내용은 담당자가 원문에서 확인하세요.</footer>
 </main></body>
 </html>
