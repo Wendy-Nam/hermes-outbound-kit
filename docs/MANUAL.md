@@ -78,7 +78,7 @@ python3 outbound.py overseas --mode distributor --config setup.json \
 
 유통·설치 업체는 `distributor`, 직접 구매할 고객은 `end_user`로 찾습니다. CSV·JSON 업체 목록이나 `--distributor-url`에 넣은 공개 목록 주소도 쓸 수 있습니다. `--country`, `--competitor-brand`, `--cert`로 국가, 경쟁 브랜드, 인증을 지정하세요.
 
-초안은 영어, 일본어, 독일어, 한국어로 씁니다. `needs_input`이 뜨면 제품명과 보내는 사람 정보를 확인하세요. 담당자 검색 자료는 `linkedin_handoff`에 있습니다.
+초안은 영어, 일본어, 독일어, 한국어로 씁니다. `needs_input`이 뜨면 제품명과 보내는 사람 정보를 확인하세요. 담당자 검색 자료는 `linkedin_handoff`에 있습니다. 해외 담당자를 찾을 때는 `wizard.html`의 **구매 의사결정자**와 **관심 지역**에 국내 예시가 남아 있지 않은지 확인하세요.
 
 ### LinkedIn에서 담당자 찾기
 
@@ -96,7 +96,7 @@ python3 outbound.py linkedin run --config setup.json \
 
 ### 첫 메일 쓰기
 
-`setup.json`에서 제품과 보내는 사람의 회사, 이름을 확인하세요. 검토한 국내 후보 파일을 넣으면 메일과 LinkedIn 초안을 JSON·CSV·HTML로 만듭니다. 브라우저에서 `output/draft-review.html` 또는 `output/inquiry.html`을 열고 문구를 확인하세요. [초안 작성 설정 예시](../pack/skills/cold-outreach-draft/references/profiles/_template.json)
+`setup.json`에서 보내는 사람의 회사와 이름을 확인하세요. 국내 기업 조사 보고서로 초안을 쓴다면 보고서의 제품 설명을 `setup.json`의 `product`에 그대로 쓰세요. 문구가 다르면 다른 제품으로 보고 작성을 멈춥니다. 검토한 국내 후보 파일을 넣으면 메일과 LinkedIn 초안을 JSON·CSV·HTML로 만듭니다. 브라우저에서 `output/draft-review.html` 또는 `output/inquiry.html`을 열고 문구를 확인하세요. [초안 작성 설정 예시](../pack/skills/cold-outreach-draft/references/profiles/_template.json)
 
 ```sh
 python3 outbound.py draft generate --profile setup.json --leads ./domestic-reviewed.json \
@@ -124,7 +124,7 @@ python3 outbound.py meeting post --company "예시기업" --attendee "김팀장"
 
 답장을 11개 유형으로 나눠 `GTM/Results.md`와 `GTM/LEARNINGS.md`에 기록합니다. `--apply-suppression`은 수신 거부, 반송, 항의 대상을 연락 금지 목록에 넣습니다. `--sync-crm`은 긍정 답장이 회사 카드 한 건과 일치하면 `소싱됨`이나 `컨택함`을 `회신옴`으로 바꿉니다. 카드가 여럿이면 결과의 `crm_sync`를 보세요.
 
-영어로 메일을 쓰려면 보내는 사람 정보와 메모를 영어로 넣으세요. 녹음 파일이 있으면 `GROQ_API_KEY`를 등록하고 `meeting post --audio-file`에 넣으세요. 녹음만 글로 바꿀 때는 `transcribe`를 씁니다.
+영어 후속 메일은 `wizard.html`에서 **초안 언어**를 **영어**로 선택하고 `setup.json`을 다시 저장하세요. 보내는 사람 정보와 미팅 메모도 영어로 입력하세요. 녹음 파일이 있으면 `GROQ_API_KEY`를 등록하고 `meeting post --audio-file`에 넣으세요. 녹음만 글로 바꿀 때는 `transcribe`를 씁니다.
 
 메일 주소의 `@` 뒷부분을 `health --domain example.com`에 넣으면 SPF·DKIM·DMARC·MX 설정을 확인합니다.
 
@@ -178,7 +178,7 @@ python3 outbound.py run --config setup.json --home ~/.hermes-outbound \
 - 초안은 정해진 양식(`template`), 설치한 Hermes로 한 번 작성(`hermes`), 다른 곳에서 쓴 초안(`provided`) 중 고릅니다. `provided` 파일에는 모든 원본 ID별 초안을 넣으세요. `{"drafts":{"source-id-1":"검토할 본문"}}`처럼 적고 `workflow draft-import --input ./drafts.json`으로 형식을 확인하세요. 본문이 비어 있거나 12,000자를 넘으면 가져오지 않습니다.
 - `output` 폴더에서 `run-`으로 시작하는 JSON 파일을 여세요. 원문 정보와 점수, 검토할 후보와 상태가 담겨 있습니다. 같은 회사의 원문은 각각 근거로 남습니다. 초안을 바꾸면 승인도 다시 해야 합니다.
 - 나라장터 공고가 새로 올라오거나 바뀌었는지 보려면 첫 실행에 `g2b --keywords "체육센터" --stages order_plan,prespec,bid_notice --vault 영업폴더 --initialize`를 쓰고 다음부터 `--initialize`를 빼세요. `DATA_GO_KR_API_KEY`가 필요합니다. `--context-keywords`로 검색 범위를 좁힐 수 있습니다.
-- 공공데이터포털 자료를 찾으려면 `lens search`에 이름, `lens columns`에 필요한 열, `lens plan-data`에 조사 목적을 넣으세요. `intel --url`, `--rss`, `--competitor`, `--vault`로 경쟁사의 공개 페이지와 RSS가 바뀌었는지 봅니다.
+- 공공데이터 자료명은 `lens search`, 열 이름은 `lens columns`로 검색하세요. 열 검색에 `--query`를 붙이면 첫 페이지의 자료명과 기관명만 걸러 냅니다. `lens dataset`에는 자료 번호를, `lens plan-data`에는 조사 목적을 넣으세요. `intel --url`, `--rss`, `--competitor`, `--vault`로 경쟁사의 공개 페이지와 RSS가 바뀌었는지 봅니다.
 - 직접 한 번 실행해 결과를 확인한 뒤 `operations install --config setup.json --apply --verify`로 예약을 켜세요. [예약 실행 안내](reference/OPERATIONS.md)
 
 <a id="faq"></a>

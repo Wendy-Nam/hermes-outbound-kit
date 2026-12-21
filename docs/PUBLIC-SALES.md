@@ -39,7 +39,7 @@ python3 outbound.py public auto --agency 춘천시 --year 2026 --project "신북
 |---|---|
 | 회의록에서 사업을 다른 이름으로 부를 때 | `--keyword`에 그 표현을 넣으세요. |
 | 이미 원문을 찾았을 때 | `--minutes`, `--plan`, `--budget`에 주소나 파일을 넣으세요. 이 자료만 보려면 `public check`를 쓰세요. |
-| 나라장터에서 공고 PDF를 찾았을 때 | `public auto --notice`에 주소를 넣으세요. 정정이나 취소가 있었는지, 참여 조건은 무엇인지 최신 공고에서 확인하세요. |
+| 나라장터에서 공고 PDF를 찾았을 때 | `public auto --notice`에 주소를 넣으세요. 원문에서 정정·취소 여부와 참가 조건을 다시 보세요. 표를 읽지 못하면 납품일과 입찰 마감일을 구분해 직접 확인하세요. |
 | 최종 의결된 예산서에서 사업을 찾았을 때 | 표의 열과 단위를 확인한 뒤 `--budget-line`에 사업명과 금액이 있는 한 줄을 넣으세요. |
 | 같은 기관과 사업에서 이미 쓰는 장비임을 확인했을 때 | `--existing-reviewed`를 넣고 교체하거나 늘릴 계획이 있는지 살펴보세요. |
 | 조사한 근거로 메일 초안을 만들 때 | `--json`으로 결과를 저장하세요. `draft generate`에서 확인한 자료를 `--public-source plan`, `--public-source minutes`, `--public-source budget` 중 하나로 지정하세요. |

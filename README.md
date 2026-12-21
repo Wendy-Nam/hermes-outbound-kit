@@ -2,7 +2,7 @@
 
 우리 제품이 필요할 만한 회사와 기관을 찾아주는 오픈소스 B2B 영업 도구입니다. 연락할 순서를 추천하고, **왜 그곳을 골랐는지** 원문 링크와 함께 설명합니다.
 
-[설치와 업데이트](docs/START.md) · [영업 5단계 사용법](docs/README.md) · [준비물과 API 키](docs/SERVICES.md)
+[설치와 업데이트](docs/START.md) · [AI에 맡길 수 있는 일](docs/README.md) · [준비물과 API 키](docs/SERVICES.md)
 
 <a id="first"></a>
 

@@ -22,7 +22,7 @@ python3 outbound.py start --offline --no-launch
 
 ## 내 자료로 실습하려면
 
-채용, 투자, 입찰, 해외 영업 자료가 있다면 `wizard.html`에서 **내 CSV/JSON 파일 가져오기**를 고르세요. Greenhouse, Lever, Ashby와 연결하려면 해당 회사의 공개 채용 게시판 주소에서 게시판을 구분하는 이름을 확인하세요.
+채용, 투자, 입찰, 해외 영업 자료가 있다면 `wizard.html`에서 **내 CSV/JSON 파일 가져오기**를 고르세요. Greenhouse, Lever, Ashby와 연결하려면 공개 채용 게시판 주소에서 회사별 게시판 이름을 확인하세요. 응답이 5MiB를 넘으면 읽지 못합니다. 이때는 필요한 공고를 CSV로 준비하세요.
 
 ## Telegram이나 Discord로 대화하려면
 

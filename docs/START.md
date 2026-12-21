@@ -48,7 +48,7 @@ Python 버전은 Mac에서 `python3 --version`, Windows에서 `py -3 --version`�
 
 ### 터미널에서 바로 조사하기
 
-로그인한 앱에 맞춰 `python3 outbound.py find --ai codex` 또는 `python3 outbound.py find --ai claude`를 실행하세요. 요청문만 복사하려면 Mac은 `Find.command`, Windows는 `Find.bat`을 열고 1번을 고르세요.
+터미널에서 쓸 앱에 로그인한 뒤 `python3 outbound.py find --ai codex` 또는 `python3 outbound.py find --ai claude`를 실행하세요. 인증 오류가 나면 해당 앱에 다시 로그인하거나 열려 있는 대화에 직접 요청하세요. 요청문만 복사하려면 Mac은 `Find.command`, Windows는 `Find.bat`을 열고 1번을 고르세요.
 
 <a id="hermes-install"></a>
 

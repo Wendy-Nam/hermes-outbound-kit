@@ -40,6 +40,12 @@
 
 ### 연결 상태 확인하기
 
-`python3 outbound.py services status --config setup.json --home "설치 경로"`에서 실제 설치 폴더를 지정하면 선택한 서비스와 키 등록 여부가 보입니다. `status`를 `plan`으로 바꾸면 바뀔 설정을, `check`로 바꾸면 설치 후 적용된 설정을 확인합니다. `connect`는 기존 키를 유지하고 새 키를 입력받습니다.
+`wizard.html`의 **선택 기능·볼트**에서 서비스를 고르고 `setup.json`을 저장한 경우에만 씁니다.
+
+```sh
+python3 outbound.py services status --config setup.json
+```
+
+`credential_present`가 `true`면 키트가 키를 찾은 겁니다. 실제로 연결되는지는 해당 기능을 실행해 확인하세요. `status` 대신 `plan`은 설정 계획을, `check`는 적용된 설정을 보여 줍니다. `connect`는 기존 키를 유지하고 새 키를 입력받습니다. 설치 위치를 바꿨다면 `--home "설치 경로"`를 붙이세요.
 
 Jev를 쓰려면 키를 등록하고 `setup.json`에 `"jev_enabled": true`를 설정하세요. 초안도 검사하려면 `"jev_qa_drafts": true`를 추가하세요. `python3 outbound.py jev probe --home "설치 경로"`로 연결을 확인하세요.
