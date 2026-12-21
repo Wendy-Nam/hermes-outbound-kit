@@ -7,6 +7,7 @@ if str(_BootPath(__file__).resolve().parents[2]) not in _boot_sys.path:
 import src as _src_bootstrap  # noqa: E402,F401
 """Funding News (Platum/VentureSquare), G2B Public Tenders, and Overseas RSS/ATS Signal Collectors."""
 import html
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -376,31 +377,36 @@ def collect_tenders_g2b(
             "키가 없다면 나라장터 CSV/JSON export를 --source-mode file로 사용하세요."
         ])
 
-    end_dt = datetime.now(timezone.utc) + timedelta(hours=9)
-    start_dt = end_dt - timedelta(days=max(1, min(days, 30)))
+    from g2b_monitor import KST, _query_windows, _parse_response
+
+    today = datetime.now(KST).date()
+    first = today - timedelta(days=max(1, min(days, 30)))
+    windows = list(_query_windows(first.isoformat(), today))
     types = list(G2B_ENDPOINTS) if tender_type == "all" else [tender_type if tender_type in G2B_ENDPOINTS else "servc"]
     results: list[SourceResult] = []
     for ttype in types:
-        params = {
-            "serviceKey": api_key,
-            "type": "json",
-            "inqryDiv": "1",
-            "inqryBgnDt": start_dt.strftime("%Y%m%d0000"),
-            "inqryEndDt": end_dt.strftime("%Y%m%d2359"),
-            "numOfRows": str(min(limit, 50)),
-            "pageNo": "1",
-        }
-        if query.strip():
-            params["bidNtceNm"] = query.strip()
-        encoded = urllib.parse.urlencode(params)
-        status, payload, err = fetch_json(f"{G2B_ENDPOINTS[ttype]}?{encoded}", f"g2b-{ttype}", opener=opener)
-        if status != "ok":
-            # Never expose serviceKey in error messages
-            safe_err = re.sub(r"serviceKey=[^&\s]+", "serviceKey=<redacted>", err or "G2B API failed")
-            results.append(SourceResult(status, f"g2b-{ttype}", errors=[safe_err]))
-            continue
-        results.append(normalize_g2b_items(payload, retrieved_at, kind="bid_notice", limit=limit))
-    return combine_job_search(results, partial_ok=True, label="g2b-public-tenders")
+        remaining = limit
+        for begin, end in reversed(windows):
+            if remaining <= 0:
+                break
+            params = {
+                "serviceKey": urllib.parse.unquote(api_key), "type": "json", "inqryDiv": "1",
+                "inqryBgnDt": begin, "inqryEndDt": end,
+                "numOfRows": str(min(remaining, 50)), "pageNo": "1",
+            }
+            if query.strip():
+                params["bidNtceNm"] = query.strip()
+            encoded = urllib.parse.urlencode(params)
+            status, raw, err = fetch_bytes(f"{G2B_ENDPOINTS[ttype]}?{encoded}", f"g2b-{ttype}", opener=opener)
+            if status == "ok":
+                status, payload, err = _parse_response(raw or b"")
+            if status != "ok":
+                results.append(SourceResult("failed", source, errors=[f"나라장터 조회 실패 ({ttype}, {begin[:8]}~{end[:8]})"]))
+                break
+            page = normalize_g2b_items(payload, retrieved_at, kind="bid_notice", limit=remaining)
+            results.append(page)
+            remaining -= len(page.records)
+    return combine_job_search(results, partial_ok=True, dedupe_cross_board=False, label="g2b-public-tenders")
 
 
 # ---------------------------------------------------------------------------

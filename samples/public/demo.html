@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>민원 자동 분류 시스템 | 헤르메스 공공영업</title>
+<style>
+* { box-sizing: border-box; }
+:root {
+  color-scheme: light; --ink: #11284b; --muted: #4c6078; --line: #dce4ed;
+  --blue: #123469; --teal: #006252; --teal-bg: #e4f5ef; --soft: #f1f5f9;
+}
+body { margin: 0; background: #f3f6fa; color: var(--ink); font: 16px/1.65 -apple-system,
+       BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; overflow-wrap: anywhere; }
+main { max-width: 1032px; margin: auto; padding: 30px 24px 54px; }
+header { display: flex; justify-content: space-between; align-items: baseline;
+         gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 800; color: var(--blue); }
+.brand span { font-size: .78em; margin-left: .65em; color: var(--muted); font-weight: 600; }
+.date, .source, .note, footer { color: var(--muted); font-size: .875rem; }
+.hero { padding: 32px 0 23px; }
+.meta { margin: 0; color: var(--blue); font-weight: 700; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); line-height: 1.21; margin: 8px 0 16px; }
+.demo { background: #fff0ce; color: #755017; border-radius: 4px; padding: 4px 8px;
+        font-size: .76rem; vertical-align: middle; margin-left: 8px; font-weight: 700; }
+.action { padding: 23px 26px; background: #133364; border-radius: 14px; color: white;
+          display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr); gap: 10px 22px;
+          align-items: center; }
+.action .label { color: #a5e6d9; }
+.action h2 { margin: 2px 0 0; font-size: 1.35rem; line-height: 1.35; }
+.action p { margin: 0; color: #eef4fb; }
+.label { font-size: .8rem; font-weight: 700; }
+.evidence { display: grid; gap: 14px; margin-top: 22px; }
+.card { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.source { font-weight: 700; }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 99px; color: var(--blue);
+        background: var(--soft); font-size: .77rem; font-weight: 700; }
+.confirmed { color: var(--teal); background: var(--teal-bg); }
+h3 { font-size: 1.23rem; margin: 4px 0 12px; line-height: 1.35; }
+blockquote { margin: 9px 0; background: var(--soft); border-left: 3px solid #9aabbe;
+             border-radius: 0 6px 6px 0; padding: 10px 15px; font-size: .94rem; }
+.verified-budget blockquote { background: var(--teal-bg); border-color: var(--teal); }
+.note { margin: 10px 0 0; }
+a { color: var(--teal); font-size: .875rem; font-weight: 700; text-underline-offset: .2em; }
+a:hover { color: var(--blue); }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.link { display: inline-block; margin-top: 9px; }
+.record { border-top: 1px solid var(--line); padding: 12px 0 6px; }
+.record h4 { margin: 0 0 9px; font-size: .96rem; }
+.record h4 .pill { margin-left: 6px; }
+.notice { color: var(--muted); font-size: .78rem; font-weight: 500; }
+dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 8px 16px; }
+.conditions { grid-column: 1 / -1; }
+dt { color: var(--muted); font-size: .8rem; font-weight: 600; }
+dd { margin: 2px 0 0; font-size: .94rem; }
+footer { padding: 20px 2px 0; }
+@media (max-width: 580px) {
+  main { padding: 18px 16px 34px; }
+  header { flex-wrap: wrap; gap: 2px 12px; }
+  .hero { padding-top: 23px; }
+  .card, .action { padding: 16px; }
+  .action { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  body { background: white; }
+  main { max-width: none; padding: 0; }
+  .action { background: white; border: 1px solid var(--blue); }
+  .action, .action p, .action .label { color: var(--ink); }
+  .card, .record { break-inside: avoid; }
+}
+</style>
+</head>
+<body><main>
+  <header><div class="brand">Hermes Outbound Kit <span>공공영업</span></div>
+    <div class="date">대조 기준일 <time datetime="2027-03-05">2027-03-05</time></div></header>
+  <section class="hero" aria-labelledby="project">
+    <p class="meta">해솔시 · 2027 회계연도 <span class="demo">가상 자료</span></p>
+    <h1 id="project">민원 자동 분류 시스템</h1>
+  </section>
+  <section class="action" aria-labelledby="action-title">
+    <div><div class="label">다음에 확인할 일</div><h2 id="action-title">입찰 요건 검토</h2></div>
+    <p>최신 정정 공고와 첨부파일에서 참가 자격, 제한 조건, 마감 시각을 확인하세요.</p>
+  </section>
+  <div class="evidence"><section class="card"><div class="card-head"><span class="source">지방의회 회의록</span><span class="pill confirmed">발언 확인</span></div><h3>무엇이 불편한가요?</h3><blockquote>[가상 자료] 해솔시의회 2026년 11월 20일 행정위원회 민원과장 상담원이 민원 내용을 한 건씩 읽고 부서를 정합니다. 부서가 잘못 지정되면 시민이 다시 기다리게 됩니다. 2027년 민원 자동 분류 시스템에 2억 원을 요청했습니다. 위원 잘못 분류한 민원을 직원이 바로 수정할 수 있습니까?</blockquote><p class="note">발언자와 대상 사업, 회계연도를 대조하세요. 예산 요청은 확정 전입니다.</p></section><section class="card"><div class="card-head"><span class="source">업무계획서</span><span class="pill confirmed">사업명 확인</span></div><h3>어떤 일을 추진하나요?</h3><blockquote>[가상 자료] 해솔시 2027년도 주요업무계획 민원과 | 민원 자동 분류 시스템 민원 유형을 분석해 담당 부서를 추천한다. 상반기 3개 부서에서 시범 운영한 뒤 직원이 수정한 비율을 점검한다.</blockquote><p class="note">추진 일정과 담당 부서를 확인하세요.</p></section><section class="card verified-budget"><div class="card-head"><span class="source">확정예산서</span><span class="pill confirmed">검토 행 일치</span></div><h3>얼마를 확보했나요?</h3><blockquote>민원 자동 분류 시스템 150,000,000원</blockquote><p class="note">사용자가 지정한 확정예산 항목입니다. 계약 금액은 별도로 확인하세요.</p></section><section class="card"><div class="card-head"><span class="source">나라장터</span><span class="pill confirmed">2건 대조</span></div><h3>언제, 어떤 조건으로 구매하나요?</h3><article class="record">
+      <h4>입찰공고 <span class="pill confirmed">마감 전</span> </h4>
+      <dl>
+        <div><dt>입찰 마감</dt><dd>2027-03-19 16:00</dd></div>
+        <div><dt>나라장터에 표시된 금액</dt><dd>145,000,000원</dd></div>
+        <div class="conditions"><dt>조건</dt><dd>공동수급 불허. 실적 요건은 제안요청서에서 별도 확인.</dd></div>
+      </dl></article><article class="record">
+      <h4>발주계획 <span class="pill">발주 예정</span> </h4>
+      <dl>
+        <div><dt>발주 예정</dt><dd>2027-03</dd></div>
+        <div><dt>나라장터에 표시된 금액</dt><dd>145,000,000원</dd></div>
+        <div class="conditions"><dt>조건</dt><dd>미확인. 원문과 첨부파일을 확인하세요.</dd></div>
+      </dl></article><p class="note">수집 당시 기록입니다. 참가 자격과 최신 변경 내용은 원문에서 확인하세요.</p></section></div>
+  <footer>공개 자료를 대조한 결과입니다. 입찰 참가 자격과 최신 공고의 변경 내용은 담당자가 원문에서 확인하세요.</footer>
+</main></body>
+</html>

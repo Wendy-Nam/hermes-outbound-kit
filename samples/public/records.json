@@ -1,0 +1,6 @@
+{
+  "records": [
+    {"stage":"order_plan","agency":"해솔시","title":"민원 자동 분류 시스템","fiscal_year":2027,"notice_no":"DEMO-PLAN","posted_at":"2027-01-04","expected_period":"2027-03","budget":"145000000","url":"https://www.g2b.go.kr/"},
+    {"stage":"bid_notice","agency":"해솔시","title":"민원 자동 분류 시스템","fiscal_year":2027,"notice_no":"DEMO-BID","posted_at":"2027-03-02","expected_period":"2027-03-19 16:00","status":"open","budget":"145000000","conditions":"공동수급 불허. 실적 요건은 제안요청서에서 별도 확인.","url":"https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=DEMO-BID"}
+  ]
+}

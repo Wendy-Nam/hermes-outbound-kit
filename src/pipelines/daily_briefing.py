@@ -69,6 +69,22 @@ def build_daily_briefing(
         except (OSError, ValueError):
             pass
 
+    # Public research is a dated snapshot, separate from live leads and drafts.
+    public_dir = g2b_state_path.parent / "Public"
+    notes = [p for p in public_dir.glob("사업-*.md") if p.is_file() and not p.is_symlink()]
+    notes.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    public_text = public_md = ""
+    if notes:
+        public_text = f"- 공공사업 검토 기록 {len(notes)}건 · 최근 검토일과 원문을 확인하세요.\n"
+        links = []
+        for note in notes[:5]:
+            with note.open(encoding="utf-8", errors="replace") as stream:
+                first = [stream.readline(512).strip() for _ in range(5)]
+            label = first[0].removeprefix("# ")
+            reviewed = first[2].split(" · ")[0]
+            links.append(f"- [{label}](<../{note.relative_to(vault).as_posix()}>) · {reviewed} · {first[4]}")
+        public_md = "\n## 4. 공공사업 검토 기록 · 최신 5건\n최근 조사 시점의 판단입니다. 마감과 정정 여부를 다시 확인하세요.\n\n" + "\n".join(links) + "\n"
+
     # Competitor signals summary
     comp_path = vault / "Market Intelligence" / "Competitor-Signals.md"
     comp_rows = 0
@@ -86,6 +102,7 @@ def build_daily_briefing(
         f"- 실사용 리드: {audit_sum['live_crm_leads']}명 ({stage_line})\n"
         f"- 승인 대기 미발송 초안: {len(unsent_drafts)}건 (실제 발송 누적 {sent_total}건)\n"
         f"- 나라장터(G2B) 감시: 기준선 {g2b_total}건 중 검토 대상 {g2b_actionable}건\n"
+        f"{public_text}"
         f"- 경쟁사 시장정보 신호: {comp_rows}건\n"
         f"- 볼트 무결성 점검: {audit_status}\n"
     )
@@ -109,7 +126,7 @@ def build_daily_briefing(
             f"## 2. 오늘 검토할 미발송 초안\n"
             f"{drafts_md}\n\n"
             f"## 3. 볼트 점검 결과\n"
-            f"{issues_md}\n"
+            f"{issues_md}\n{public_md}"
         )
         note_path.write_text(md, encoding="utf-8")
 
@@ -125,6 +142,7 @@ def build_daily_briefing(
             "sent_total": sent_total,
             "g2b_baseline": g2b_total,
             "g2b_actionable": g2b_actionable,
+            "public_projects": len(notes),
             "competitor_signals": comp_rows,
             "audit_issues": audit_sum["total_issues"],
         },

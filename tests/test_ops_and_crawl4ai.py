@@ -329,7 +329,9 @@ class TestG2BIntelDocLintBriefingAndOps(unittest.TestCase):
             # Redirect descriptor targets into tmp dir so test never touches real ~/.config
             plan["scheduler"]["targets"] = [str(root / "unit.service"), str(root / "unit.timer")]
             fake_runner = mock.Mock(return_value=mock.Mock(returncode=0, stdout="", stderr=""))
-            installed = operations.install_schedule(plan, state_dir, apply=True, verify=True, run_command=fake_runner)
+            # This fixture simulates systemd even when the test runner is on macOS.
+            with mock.patch.object(operations, "_platform", return_value="linux"):
+                installed = operations.install_schedule(plan, state_dir, apply=True, verify=True, run_command=fake_runner)
             self.assertEqual(installed["status"], "installed")
             self.assertTrue(installed["script_verified"])
             self.assertEqual(installed["manual_verify"]["last_status"], "ok")

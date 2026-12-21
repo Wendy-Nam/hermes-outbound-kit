@@ -2,7 +2,7 @@
 """Stateful G2B (나라장터) 3-stage procurement monitor:
   1) 발주계획 (OrderPlanSttusService, dataset 15129462) — early proactive signal, NOT an active bid
   2) 사전규격 (HrcspSsstndrdInfoService) — pre-spec review stage
-  3) 입찰공고 (BidPublicInfoService) — live bid notice
+  3) 입찰공고 (BidPublicInfoService02) — live bid notice
 
 Features:
 - Multi-keyword querying with deduplication, file locking, minimum request interval (default 3.2s),
@@ -23,7 +23,7 @@ import src as _src_bootstrap  # noqa: E402,F401
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -35,34 +35,20 @@ from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 import web_extract
+from public_g2b import G2B_STAGE_ENDPOINTS, safe_g2b_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
-G2B_STAGE_ENDPOINTS: dict[str, dict[str, str]] = {
-    "order_plan": {
-        "label": "발주계획",
-        "servc": "https://apis.data.go.kr/1230000/ao/OrderPlanSttusService/getOrderPlanSttusListServc",
-        "thng": "https://apis.data.go.kr/1230000/ao/OrderPlanSttusService/getOrderPlanSttusListThng",
-        "cnstwk": "https://apis.data.go.kr/1230000/ao/OrderPlanSttusService/getOrderPlanSttusListCnstwk",
-        "frgcpt": "https://apis.data.go.kr/1230000/ao/OrderPlanSttusService/getOrderPlanSttusListFrgcpt",
-    },
-    "prespec": {
-        "label": "사전규격",
-        "servc": "https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc",
-        "thng": "https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoThng",
-        "cnstwk": "https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoCnstwk",
-        "frgcpt": "https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoFrgcpt",
-    },
-    "bid_notice": {
-        "label": "입찰공고",
-        "servc": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServc",
-        "thng": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoThng",
-        "cnstwk": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoCnstwk",
-        "frgcpt": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoFrgcpt",
-    },
-}
+# Keywords require the PPSSrch operations. Use the published 7-day bid limit
+# for each stage so a wide historical search is sent as bounded requests.
+STAGE_KEYWORD = {"order_plan": "bizNm", "prespec": "prdctClsfcNoNm", "bid_notice": "bidNtceNm"}
+KST = timezone(timedelta(hours=9))
+PAGE_SIZE = 100
+MAX_PAGES_PER_WINDOW = 10
+
 
 DEFAULT_NOISE_EXCLUDES: tuple[str, ...] = (
     "카페", "편의시설", "입점업체", "판매대리", "매점", "구내식당", "자판기",
@@ -124,11 +110,11 @@ def normalize_g2b_record(raw: dict[str, Any], stage: str) -> dict[str, Any]:
     )
     seq = _clean(raw.get("bidNtceOrd") or raw.get("orderPlanSno") or "00")
     title = _clean(
-        raw.get("bizNm")
+        raw.get(STAGE_KEYWORD.get(stage, "title"))
+        or raw.get("title")
+        or raw.get("bizNm")
         or raw.get("prdctClsfcNoNm")
         or raw.get("bidNtceNm")
-        or raw.get("title")
-        or ""
     )
     agency = _clean(
         raw.get("orderInsttNm")
@@ -146,26 +132,42 @@ def normalize_g2b_record(raw: dict[str, Any], stage: str) -> dict[str, Any]:
         or ""
     )
     posted_at = _clean(
-        raw.get("nticeDt")
-        or raw.get("rgstDt")
-        or raw.get("bidNtceDt")
-        or raw.get("orderYear")
-        or ""
+        raw.get({"order_plan": "nticeDt", "prespec": "rgstDt", "bid_notice": "bidNtceDt"}.get(stage, "posted_at"))
+        or raw.get("posted_at") or raw.get("rgstDt")
     )
     expected_period = _clean(
-        raw.get("orderMnth")
-        or raw.get("opninRgstClseDt")
-        or raw.get("bidClseDt")
-        or ""
+        raw.get({"order_plan": "orderMnth", "prespec": "opninRgstClseDt",
+                 "bid_notice": "bidClseDt"}.get(stage, "expected_period"))
+        or raw.get("expected_period")
     )
     url = _clean(raw.get("bidNtceDtlUrl") or raw.get("url") or "")
-    if not url and item_id and stage == "bid_notice":
+    if not safe_g2b_url(url) and item_id and stage == "bid_notice":
         url = f"https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo={urllib.parse.quote(item_id)}&bidPbancOrd={urllib.parse.quote(seq)}"
-    if not url:
-        url = "https://www.g2b.go.kr/"
+    url = safe_g2b_url(url) or "https://www.g2b.go.kr/"
+    notice_kind = _clean(raw.get("ntceKindNm") or raw.get("notice_kind"))
+    revised_at = _clean(raw.get("chgDt") or raw.get("rgstDt") or raw.get("revised_at"))
+    fiscal_year = _clean(raw.get("orderYear") if stage == "order_plan" else raw.get("fiscal_year"))
+    if stage == "order_plan" and re.fullmatch(r"\d{4}", fiscal_year) and re.fullmatch(r"[0-9]{1,2}", expected_period):
+        month = int(expected_period)
+        expected_period = f"{fiscal_year}-{month:02d}" if 1 <= month <= 12 else ""
+    conditions = " · ".join(
+        f"{label} {_clean(raw[key])}"
+        for key, label in (
+            ("prcrmntMethd", "조달방식"), ("cntrctMthdNm", "계약방법"),
+            ("bidMethdNm", "입찰방식"), ("cntrctCnclsMthdNm", "계약체결"),
+            ("sucsfbidMthdNm", "낙찰방식"),
+        )
+        if _clean(raw.get(key))
+    )
 
     uid = f"g2b:{stage}:{item_id}-{seq}" if item_id else "g2b:" + stage + ":" + hashlib.sha256(f"{title}|{agency}".encode()).hexdigest()[:12]
-    fp_src = json.dumps({"title": title, "agency": agency, "budget": budget, "expected": expected_period, "stage": stage}, sort_keys=True, ensure_ascii=False)
+    fingerprint_fields = {"title": title, "agency": agency, "budget": budget,
+                          "expected": expected_period, "stage": stage}
+    if conditions:
+        fingerprint_fields["conditions"] = conditions
+    if notice_kind in {"취소", "취소공고"}:
+        fingerprint_fields["cancelled"] = True
+    fp_src = json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False)
     fingerprint = hashlib.sha256(fp_src.encode("utf-8")).hexdigest()[:16]
 
     return {
@@ -173,14 +175,33 @@ def normalize_g2b_record(raw: dict[str, Any], stage: str) -> dict[str, Any]:
         "stage": stage,
         "stage_label": stage_label,
         "notice_no": item_id,
+        "notice_seq": seq,
+        "notice_kind": notice_kind,
+        "revised_at": revised_at,
+        "fiscal_year": fiscal_year,
         "title": title,
         "agency": agency,
         "budget": budget,
+        "conditions": conditions,
         "posted_at": posted_at,
         "expected_period": expected_period,
         "url": url,
         "fingerprint": fingerprint,
     }
+
+
+
+def _store_latest(items: dict[str, dict[str, Any]], record: dict[str, Any]) -> None:
+    if not record["title"]:
+        return
+    uid = record["uid"]
+    old = items.get(uid)
+
+    def rank(row: dict) -> tuple:
+        return (row["revised_at"] or row["posted_at"], row["notice_kind"] in {"취소", "취소공고"})
+
+    if old is None or rank(record) >= rank(old):
+        items[uid] = record
 
 
 def classify_g2b_relevance(
@@ -219,6 +240,57 @@ def classify_g2b_relevance(
     return {"verdict": "제외", "reason": "관련 키워드 미충족", "matched_direct": [], "matched_context": []}
 
 
+
+def _parse_response(raw: bytes) -> tuple[str, dict[str, Any] | None, str]:
+    try:
+        payload = json.loads(raw)
+    except (ValueError, UnicodeError):
+        # The public-data gateway can return XML errors even for type=json.
+        try:
+            code = ET.fromstring(raw).findtext(".//returnReasonCode", "")
+        except ET.ParseError:
+            code = ""
+        return "error", None, f"OpenAPI 오류 코드 {code}" if code.isdecimal() else "OpenAPI 응답이 JSON이 아닙니다."
+    response = payload.get("response") if isinstance(payload, dict) else None
+    header = response.get("header") if isinstance(response, dict) else None
+    code = _clean(header.get("resultCode")) if isinstance(header, dict) else ""
+    if code in {"03", "3"}:
+        return "ok", {"response": {"body": {"totalCount": 0, "items": []}}}, ""
+    if code not in {"00", "0"}:
+        return "error", None, f"OpenAPI 오류 코드 {code}" if code.isdecimal() else "OpenAPI 응답에 결과 코드가 없습니다."
+    if not isinstance(response.get("body"), dict):
+        return "error", None, "OpenAPI 응답에 본문이 없습니다."
+    return "ok", payload, ""
+
+
+def _query_windows(posted_from: str, today: date):
+    if posted_from:
+        if not re.fullmatch(r"\d{4}(?:-\d{2}-\d{2}|\d{4})", posted_from):
+            raise ValueError("--posted-from은 YYYY-MM-DD 형식으로 입력해 주세요.")
+        try:
+            first = date.fromisoformat(posted_from)
+        except ValueError:
+            raise ValueError("--posted-from에 실제 날짜를 입력해 주세요.") from None
+        if first > today:
+            raise ValueError("--posted-from은 오늘 이후로 지정할 수 없습니다.")
+    else:
+        first = today - timedelta(days=30)
+    while first <= today:
+        last = min(today, first + timedelta(days=6))
+        yield first.strftime("%Y%m%d0000"), last.strftime("%Y%m%d2359")
+        first = last + timedelta(days=1)
+
+
+def _page_count(payload: dict, received: int) -> int:
+    body = payload["response"]["body"]
+    try:
+        total = int(body.get("totalCount"))
+        size = int(body.get("numOfRows", PAGE_SIZE))
+        return max(1, (total + size - 1) // size)
+    except (ValueError, TypeError, ZeroDivisionError):
+        return MAX_PAGES_PER_WINDOW + 1 if received >= PAGE_SIZE else 1
+
+
 def _fetch_g2b_with_retry(
     url: str,
     *,
@@ -234,7 +306,7 @@ def _fetch_g2b_with_retry(
         try:
             with open_fn(req, timeout=timeout) as resp:
                 raw = resp.read(2 * 1024 * 1024)
-                return "ok", json.loads(raw.decode("utf-8", errors="replace")), ""
+                return _parse_response(raw)
         except urllib.error.HTTPError as exc:
             code = exc.code
             exc.close()
@@ -290,8 +362,7 @@ def run_g2b_monitor(
             for raw in fixture_items:
                 st = str(raw.get("_stage") or active_stages[0])
                 rec = normalize_g2b_record(raw, st)
-                if rec["title"] and rec["uid"] not in dedup:
-                    dedup[rec["uid"]] = rec
+                _store_latest(dedup, rec)
         else:
             api_key = web_extract.resolve_env_key(("DATA_GO_KR_API_KEY", "G2B_API_KEY"), home=home)
             if not api_key:
@@ -300,45 +371,52 @@ def run_g2b_monitor(
                     "error": "나라장터(G2B) 실시간 감시에는 $HERMES_HOME/.env에 DATA_GO_KR_API_KEY가 필요합니다.",
                     "stages": active_stages,
                 }
-            now = datetime.now(timezone.utc)
-            start_dt = posted_from.replace("-", "")[:8] + "0000" if posted_from else (now - timedelta(days=30)).strftime("%Y%m%d0000")
-            end_dt = now.strftime("%Y%m%d2359")
-            req_idx = 0
+            try:
+                windows = list(_query_windows(posted_from, datetime.now(KST).date()))
+            except ValueError as exc:
+                return {"status": "invalid_range", "error": str(exc), "stages": active_stages}
+            request_count = 0
+            successful_pages = 0
+            # Portal keys may be copied in their percent-encoded form.
+            api_key = urllib.parse.unquote(api_key)
             for stage in active_stages:
                 endpoint = G2B_STAGE_ENDPOINTS[stage].get(tender_type, G2B_STAGE_ENDPOINTS[stage]["servc"])
                 for kw in clean_keywords:
-                    if req_idx > 0 and min_interval > 0:
-                        time.sleep(min_interval)
-                    req_idx += 1
-                    params = {
-                        "serviceKey": api_key,
-                        "type": "json",
-                        "pageNo": "1",
-                        "numOfRows": "30",
-                        "inqryDiv": "1",
-                        "inqryBgnDt": start_dt,
-                        "inqryEndDt": end_dt,
-                    }
-                    if stage == "order_plan":
-                        params["bizNm"] = kw
-                    elif stage == "prespec":
-                        params["prdctClsfcNoNm"] = kw
-                    else:
-                        params["bidNtceNm"] = kw
-                    url = endpoint + "?" + urllib.parse.urlencode(params)
-                    status, payload, err = _fetch_g2b_with_retry(
-                        url,
-                        opener=opener,
-                        max_retries=max_retries,
-                        base_backoff=0.0 if min_interval == 0 else 1.0,
-                    )
-                    if status != "ok" or not payload:
-                        errors.append(f"{stage}:{kw} -> {status} ({err})")
-                        continue
-                    for raw in _extract_items_from_payload(payload):
-                        rec = normalize_g2b_record(raw, stage)
-                        if rec["title"] and rec["uid"] not in dedup:
-                            dedup[rec["uid"]] = rec
+                    for begin, end in windows:
+                        pages = 1
+                        label = f"{stage}:{kw} ({begin[:8]}~{end[:8]})"
+                        for page in range(1, MAX_PAGES_PER_WINDOW + 1):
+                            if page > pages:
+                                break
+                            if request_count and min_interval > 0:
+                                time.sleep(min_interval)
+                            request_count += 1
+                            params = {
+                                "serviceKey": api_key, "type": "json",
+                                "pageNo": str(page), "numOfRows": str(PAGE_SIZE),
+                                "inqryBgnDt": begin, "inqryEndDt": end,
+                                STAGE_KEYWORD[stage]: kw,
+                            }
+                            if stage != "order_plan":
+                                params["inqryDiv"] = "1"
+                            url = endpoint + "?" + urllib.parse.urlencode(params)
+                            status, payload, err = _fetch_g2b_with_retry(
+                                url, opener=opener, max_retries=max_retries,
+                                base_backoff=0.0 if min_interval == 0 else 1.0,
+                            )
+                            if status != "ok" or payload is None:
+                                errors.append(f"{label} {page}쪽 → {err}")
+                                break
+                            successful_pages += 1
+                            items = _extract_items_from_payload(payload)
+                            if page == 1:
+                                pages = _page_count(payload, len(items))
+                                if pages > MAX_PAGES_PER_WINDOW:
+                                    errors.append(f"{label}에서 최대 {MAX_PAGES_PER_WINDOW}쪽까지만 조회했습니다. 검색어를 좁혀 주세요.")
+                            for raw in items:
+                                _store_latest(dedup, normalize_g2b_record(raw, stage))
+            if not successful_pages:
+                return {"status": "error", "stages": active_stages, "errors": errors}
 
         # Relevance classification
         eff_direct = direct_keywords if direct_keywords is not None else clean_keywords
@@ -355,10 +433,10 @@ def run_g2b_monitor(
 
         # Load prior baseline state
         prev_state: dict[str, dict[str, Any]] = {}
-        if st_file.is_file() and not initialize:
+        if st_file.is_file() and (not initialize or errors):
             try:
                 saved = json.loads(st_file.read_text(encoding="utf-8"))
-                if isinstance(saved.get("items"), dict):
+                if isinstance(saved, dict) and isinstance(saved.get("items"), dict):
                     prev_state = saved["items"]
             except (OSError, ValueError):
                 prev_state = {}
@@ -386,6 +464,15 @@ def run_g2b_monitor(
                 "agency": item["agency"],
                 "verdict": item["verdict"],
                 "posted_at": item["posted_at"],
+                "url": item["url"],
+                "notice_no": item["notice_no"],
+                "notice_seq": item["notice_seq"],
+                "notice_kind": item["notice_kind"],
+                "revised_at": item["revised_at"],
+                "fiscal_year": item["fiscal_year"],
+                "expected_period": item["expected_period"],
+                "budget": item["budget"],
+                "conditions": item["conditions"],
             }
 
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -394,6 +481,7 @@ def run_g2b_monitor(
             "updated_at": now_iso,
             "stages": active_stages,
             "items": next_state_items,
+            "partial": bool(errors),
         }
         fd, staged = tempfile.mkstemp(prefix=".g2b-", dir=st_file.parent)
         try:
@@ -444,8 +532,8 @@ def run_g2b_monitor(
                 )
 
     return {
-        "status": "ok",
-        "initialized": initialize,
+        "status": "partial" if errors else "ok",
+        "initialized": initialize and not errors,
         "stages": active_stages,
         "total_collected": len(classified),
         "verdict_counts": {

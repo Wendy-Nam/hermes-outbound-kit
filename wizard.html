@@ -283,6 +283,10 @@ details .inside{padding:0 0 16px}
   </div>
 
   <div class="subcard" id="tender-crawl-panel" hidden>
+    <h3>공공영업 조사</h3>
+    <p>입찰 전에 어떤 문제가 있었고 실제로 예산을 확보했는지, 같은 사업의 자료를 모아 확인합니다.</p>
+    <p><a href="samples/public/demo.html" target="_blank" rel="noopener">가상 사업 한 건으로 결과 보기 ↗</a>　<a href="docs/PUBLIC-SALES.md" target="_blank" rel="noopener">조사 방법 보기 ↗</a></p>
+    <p class="hint">회의록 검색은 설정과 별도로 실행합니다. 키트 폴더에서 <code>python3 outbound.py public search 전산장비</code>를 실행해 보세요. API 키가 필요 없습니다.</p>
     <h3>나라장터(G2B) 입찰·공고 옵션</h3>
     <div class="grid">
       <label class="field"><span>공고 구분</span>
@@ -604,8 +608,8 @@ const PRESETS = [
     callNow:68, nurture:45
   },
   {
-    id:'public-b2g', name:'공공조달(B2G) · 정부지원', tag:'나라장터 G2B + 사람인',
-    tagline:'나라장터 입찰공고·발주계획, 공공기관/지자체 용역·솔루션 영업',
+    id:'public-b2g', name:'공공조달(B2G) · 정부지원', tag:'지방의회 · 예산 · 나라장터',
+    tagline:'회의록에서 문제를 찾고 업무계획·확정예산·나라장터를 대조해요.',
     scenario:'tender_watch', boards:['saramin','jobkorea'],
     product:'공공기관·지자체 대상 데이터·AI 플랫폼 구축 및 CSAP 준수 용역',
     customer:'정보화·데이터·AI·플랫폼 구축 발주계획이나 입찰공고가 있는 공공기관·지자체',

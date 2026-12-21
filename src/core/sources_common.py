@@ -33,6 +33,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+
+from public_g2b import G2B_STAGE_ENDPOINTS
 import zlib
 
 
@@ -53,14 +55,9 @@ SARAMIN_ENDPOINT = "https://www.saramin.co.kr/zf_user/search/recruit"
 JOBKOREA_ENDPOINT = "https://www.jobkorea.co.kr/Search/"
 JUMPIT_ENDPOINT = "https://api.jumpit.co.kr/api/positions"
 JUMPIT_DETAIL_ENDPOINT = "https://api.jumpit.co.kr/api/position/{job_id}"
-G2B_BID_ENDPOINT = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServc"
-G2B_ENDPOINTS = {
-    "servc": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoServc",
-    "thng": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoThng",
-    "cnstwk": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoCnstwk",
-    "frgcpt": "https://apis.data.go.kr/1230000/ad/BidPublicInfoService/getBidPblancListInfoFrgcpt",
-}
-G2B_ORDER_PLAN_ENDPOINT = "https://apis.data.go.kr/1230000/ao/OrderPlanSttusService/getOrderPlanSttusListServc"
+G2B_ENDPOINTS = {k: v for k, v in G2B_STAGE_ENDPOINTS["bid_notice"].items() if k != "label"}
+G2B_BID_ENDPOINT = G2B_ENDPOINTS["servc"]
+G2B_ORDER_PLAN_ENDPOINT = G2B_STAGE_ENDPOINTS["order_plan"]["servc"]
 
 # Public-source contract references (MIT, Wendy Nam, 2026), inspected at
 # hermes-agent-kit commit 76e15170a2dc8b2bce270bd50e07287a14c3dd6b:
