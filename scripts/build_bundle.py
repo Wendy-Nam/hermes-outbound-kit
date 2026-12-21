@@ -43,5 +43,17 @@ target = root / 'dist/hermes-outbound-kit-0.1.zip'
 target.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
     for name in sorted(set(files) - INTERNAL):
-        archive.write(root / name, 'hermes-outbound-kit/' + name)
+        target_name = 'hermes-outbound-kit/' + name
+        if name == 'README.md':
+            # The audited text-only bundle links to screenshots on GitHub.
+            readme = (root / name).read_text(encoding='utf-8')
+            images = 'https://github.com/Wendy-Nam/hermes-outbound-kit/blob/main/docs/images/'
+            lines = []
+            for line in readme.splitlines(keepends=True):
+                if line.startswith('![') and '](docs/images/' in line:
+                    line = line[1:].replace('](docs/images/', '](' + images)
+                lines.append(line)
+            archive.writestr(target_name, ''.join(lines))
+        else:
+            archive.write(root / name, target_name)
 print(target)

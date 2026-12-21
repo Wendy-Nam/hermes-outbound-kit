@@ -442,8 +442,8 @@ details .inside{padding:0 0 16px}
 </section>
 
 <section class="final">
-  <h2>커스텀 설정 파일(setup.json)을 저장합니다</h2>
-  <p>비밀값 없이 영업 프로필·크롤링·채점 설정만 저장됩니다. 저장 후 <code>python3 outbound.py profile sync</code> 또는 <code>python3 outbound.py setup</code>으로 바로 반영할 수 있습니다.</p>
+  <h2>설정 파일을 내려받고 첫 실행 준비하기</h2>
+  <p>아래 버튼을 누르면 영업 설정을 담은 <code>setup.json</code>이 다운로드됩니다. 파일을 <code>outbound.py</code>가 있는 키트 폴더로 옮기세요. 기존 설정이 있다면 먼저 사본을 보관하세요.</p>
   <div class="confirm">
     <label><input type="checkbox" name="review_no_secrets" required checked>API 키·토큰·비밀번호·개인키 내용을 입력하지 않았습니다.</label>
     <label><input type="checkbox" name="review_human_approval" required checked>자동 발송은 사용하지 않고, 초안과 외부 동작은 사람이 검토합니다.</label>
@@ -452,9 +452,10 @@ details .inside{padding:0 0 16px}
   <button class="submit" type="submit">setup.json 생성 및 다운로드</button>
   <p id="status" class="status" role="status"></p>
   <div class="next-command">
-    1) 프로필 즉시 반영 &amp; 미리보기: python3 outbound.py profile sync --config setup.json --force &amp;&amp; python3 outbound.py profile preview --config setup.json<br>
-    2) 전체 설치/실행: python3 outbound.py setup --config setup.json --offline --no-launch<br>
-    3) 첫 시나리오 실행: python3 outbound.py run --config setup.json --home ~/.hermes-outbound --output ./output --vault ~/Documents/Hermes-GTM
+    내 컴퓨터에 설치한다면 키트 폴더에서 터미널을 열고 연습 데이터로 먼저 확인하세요.<br>
+    macOS · Linux <code>python3 outbound.py start --offline --no-launch</code><br>
+    Windows <code>py -3 outbound.py start --offline --no-launch</code><br>
+    <code>sample_ready</code>가 보이면 연습이 끝났습니다. 실제 조사와 모델 연결은 키트의 <code>docs/START.md</code>에 안내되어 있습니다. 원격 서버는 <code>docs/SERVER.md</code>를 참고하세요.
   </div>
 </section>
 
@@ -1216,7 +1217,7 @@ form.addEventListener('submit', e => {
   try {
     const data = buildData();
     download(data);
-    statusEl.textContent = 'setup.json을 생성했습니다! 키트 폴더에 저장한 뒤 아래 명령으로 프로필을 반영하세요.';
+    statusEl.textContent = 'setup.json을 만들었습니다. 다운로드 폴더에서 파일을 찾아 outbound.py 옆으로 옮겨 주세요.';
   } catch (err) {
     statusEl.textContent = err.message || '설정 파일을 만들지 못했습니다.';
   }

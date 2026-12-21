@@ -1,7 +1,19 @@
 # 실행 가능한 아웃바운드 워크플로
 
-`python3 outbound.py run`(내부 `src/core/workflow.py`)는 선택한 소스를 읽고 정규화된 근거, 보수적 점수, 초안, Obsidian
-검토 노트까지 만든다. 메시지 발송, CRM 쓰기, 로그인 우회는 하지 않는다.
+[설치와 첫 실행](START.md)을 마쳤다면 가진 정보와 원하는 결과에 맞춰 시작 경로를 고르세요.
+
+| 지금 가지고 있는 정보 | 시작할 곳 | 결과 |
+|---|---|---|
+| 제품 설명과 판매 대상 | Hermes에 국내 조사 요청 또는 `radar` | 채널을 고른 이유, 공개 원문, 회사·기관별 다음 확인 사항 |
+| 공공기관·사업·회계연도 | `public auto` | 회의록·업무계획·확정예산 대조와 연결한 공고 |
+| 해외에 팔 제품 설명 | Hermes에 해외 조사 요청 또는 `overseas discover` | 선택한 국가와 채널, 공급 요청과 현지 파트너 후보, 원문 |
+| 지정 채용·투자·입찰 소스나 가져올 파일 | `run` | 정리된 근거, 적합도 점수, 초안, Obsidian 검토 노트 |
+
+공공기관과 사업을 모르겠다면 `public search`로 회의록부터 찾으세요. `public demo`는 인터넷 연결 없이 보고서 구조를 확인하는 가상 실습입니다. 국내외 조사 결과를 받으면 원문에서 날짜와 상대 역할을 확인하세요. 구매 요청, 기존 거래 기록, 협력 후보에 따라 다음 확인 사항이 달라집니다. [국내 영업기회 조사](RADAR.md) · [공공영업 사용법](PUBLIC-SALES.md) · [해외영업 사용법](WORLD.md)
+
+## 정해진 소스를 반복 수집하기
+
+`python3 outbound.py run`은 선택한 소스를 읽고 근거, 보수적 점수, 초안, Obsidian 검토 노트를 만듭니다. 아래는 이 명령에서 쓰는 시나리오와 입출력 규격입니다.
 
 ## 시나리오
 
@@ -16,11 +28,11 @@
 접근 차단(401/403/429), 응답 형식 변경도 `empty`와 구분되며 로그인/CAPTCHA 우회는 하지 않습니다.
 선택 옵션으로 `TYPESAFE_API_KEY`(또는 `JEV_API_KEY`)와 `"jev_enabled": true`를 켜면 대량 계정 사전 필터링·적합/긴급 채점·초안 과장/환각 검수를 고속 처리하고, 미설정/실패 시 로컬 규칙 채점(`account_score.py`)으로 자동 폴백합니다.
 
-## 가장 단순한 실행
+## 오프라인 샘플부터 실행하기
 
 ```bash
 python3 outbound.py run \
-  --config setup.json \
+  --config setup.example.json \
   --home ~/.hermes-outbound \
   --output ./output \
   --vault ./OutboundVault \
@@ -28,7 +40,7 @@ python3 outbound.py run \
   --draft-mode template
 ```
 
-`--scenario`를 생략하면 `workflows`에 선택한 항목을 모두 실행한다. `file` 모드는
+위 명령은 저장소에 동봉된 예시 설정을 사용합니다. 실제 프로필을 준비하면 `--config setup.json`으로 바꾸세요. `--scenario`를 생략하면 설정 파일의 `workflows`에 선택한 항목을 모두 실행합니다. `file` 모드는
 입력 경로가 어느 시나리오용인지 명확하도록 `--scenario` 하나를 요구한다.
 
 ```bash

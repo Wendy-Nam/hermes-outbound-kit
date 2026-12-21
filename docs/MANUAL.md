@@ -1,11 +1,8 @@
 # Hermes Outbound Kit 실전 사용 매뉴얼
 
-이 문서는 개발 지식이 없어도 **설치 → 내 영업 스타일 세팅 → 타깃 발굴 → 초안 검토 → 답장·미팅 관리**까지 한 번에 따라 할 수 있도록 정리한 한국어 사용 설명서입니다.
+처음 설치한다면 [설치와 첫 실행](START.md)부터 따라 하세요. 설치가 끝나면 제품 설명만으로 국내외 후보를 찾거나, 이미 발견한 공공사업의 예산과 공고를 대조할 수 있습니다. 기존 채용·입찰 수집과 초안·답장 관리도 아래에서 안내합니다.
 
-> **참고**: 모든 명령은 키트 폴더의 **`python3 outbound.py <명령>`** 하나로 통일되어 있습니다.
-> 또한 이 키트는 **OMH(oh-my-hermes) · OmniRoute에 의존하지 않고** 순정 Hermes에서 독립적으로 동작합니다.
-
----
+키트 폴더에서 명령을 실행합니다. Python 3.11 이상을 사용하세요. Windows에서는 `python3` 대신 `py -3`을 사용합니다.
 
 ## 1. 시작 전 준비물 & 외부 API 키 정리
 
@@ -34,7 +31,7 @@
 
 ### 방법 1. 브라우저에서 클릭해서 만들기 (`wizard.html`)
 1. 키트 폴더의 `wizard.html`을 더블클릭해 브라우저로 엽니다.
-2. 10개 직군 프리셋 중 나와 가장 가까운 카드를 고릅니다:
+2. 직군 프리셋 11개 중 하나를 고르거나 **직접 설정**으로 시작합니다.
    - `b2b-saas` (B2B SaaS · AI/데이터)
    - `hr-recruiting` (HR · 채용 · 교육 · 복지)
    - `manufacturing-smartfactory` (제조 · 스마트팩토리 · 장비)
@@ -45,6 +42,7 @@
    - `public-b2g` (공공조달 B2G · 정부지원)
    - `overseas-b2b-direct` (해외 B2B 엔드유저 직접 영업)
    - `overseas-distributor` (해외 대리점 · 총판 · 수입상 개척)
+   - `freelance-ai-instructor` (프리랜서 AI 강사 · 컨설턴트)
 3. 회사 소개글이나 평소 보낸 영업 메일이 있다면 Step 1 안의 **"붙여넣기 → 자동 세팅"**을 눌러 자동 입력합니다.
 4. 맨 아래 **`setup.json 생성 및 다운로드`**를 눌러 키트 폴더에 저장합니다.
 
@@ -56,10 +54,10 @@ python3 outbound.py profile bootstrap \
   --brochure ./회사소개서.pptx \
   --output setup.json \
   --insights ./Targeting-Insights.md \
-  --sync --force
+  --sync
 ```
 - **지원 브로셔 형식**: `.pptx`, `.docx`, `.pdf`, `.md`, `.txt`, `.html` + **이미지 브로셔(`.png`, `.jpg`, `.jpeg`, `.webp`)**
-- **JS/SPA 웹사이트 지원**: 자사/경쟁사 홈페이지가 React/Next 등 클라이언트 렌더링 페이지인 경우, `~/.hermes-outbound/.env`에 `FIRECRAWL_API_KEY`가 있으면 자동으로 Firecrawl로 렌더링해 내용을 추출합니다.
+- **JS/SPA 웹사이트 지원**: 자사/경쟁사 홈페이지가 React/Next 등 클라이언트 렌더링 페이지인 경우, `~/.hermes-outbound/.env`에 `FIRECRAWL_API_KEY`가 있으면 무료 로컬 렌더링을 먼저 시도하고 필요하면 설정된 Firecrawl로 내용을 추출합니다.
 - 자동으로 추천 직군 프리셋, 핵심 키워드, 기술스택, 경쟁사 차별화 포인트, 경쟁사 연락금지(DNC) 목록까지 뽑아 `Targeting-Insights.md`와 `setup.json`에 정리합니다.
 
 ### 방법 3. 내 개인 발신메일함으로 내 말투 학습시키기 (개인정보 미저장)
@@ -81,11 +79,11 @@ python3 outbound.py profile style --mbox ~/Downloads/Sent.mbox --config setup.js
 먼저 외부 로그인이나 비용 없이 오프라인으로 설치와 결과물 흐름을 확인합니다.
 
 ```sh
-# 전체 설치 + 샘플 실행 + Obsidian 볼트 생성 (오프라인)
+# 영업 스킬 설치와 연습용 결과 폴더 생성
 python3 outbound.py setup --config setup.json --offline --no-launch
 ```
 
-완료되면 **Obsidian**에서 `~/Documents/Hermes-GTM` 폴더를 "폴더를 볼트로 열기"로 여세요.
+완료되면 출력의 `vault` 폴더를 엽니다. 기본 설정은 `~/Documents/Hermes-GTM`입니다. Obsidian에서는 “폴더를 볼트로 열기”를 사용하세요. 엔진과 대화 모델은 [설치 가이드 3번](START.md)에서 연결합니다.
 - `Dashboard.md`: 전체 실행 현황 요약
 - `GTM/Pipeline.md`: 영업 파이프라인 표 (지금 콜 / 콜 예약 / 너처링 / 리서치 필요)
 - `GTM/Accounts/<회사>.md`: 내가 `status`나 `## 사람 메모`를 수정해도 다음 실행 때 덮어쓰지 않고 보존됩니다.
@@ -98,7 +96,59 @@ python3 outbound.py profile preview --config setup.json
 
 ---
 
-## 4. 3단계: 실전 타깃 발굴 실행하기
+## 4. 내 제품으로 영업기회 찾기
+
+### 국내 기업·기관 알아보기
+
+스킬을 설치한 Hermes나 키트 폴더를 열어 둔 에이전트에 제품의 쓰임과 판매 대상을 설명하세요.
+
+> 공장 생산라인을 자동화하는 설비를 팔아. 국내에서 새 생산라인을 준비하는 기업을 원문 근거와 다음 확인 사항까지 찾아줘.
+
+에이전트가 제품에 맞는 공개 자료를 골라 확인합니다. 예를 들어 생산라인 투자는 투자설명서에서, 공장 확장 후보는 산업단지의 입주 수요조사에서 찾아볼 수 있습니다. 보고서에는 선택한 자료, 확인한 사실, 영업 가설과 원문 링크가 나옵니다. 투자 공시를 읽었다면 설치 시기와 공급사 선정 여부를 확인하세요.
+
+터미널에서 기본 규칙으로 어떤 자료를 검색할지 먼저 볼 수 있습니다. 다음 명령은 원문을 조회하지 않습니다.
+
+```sh
+python3 outbound.py radar --product "공장 자동화 설비와 물류창고 구축" --planner rules --plan
+```
+
+실제 조사와 저장, 터미널에서의 모델 사용법은 [국내 영업기회 조사](RADAR.md)를 보세요. 산업단지 PDF를 읽으려면 Poppler의 `pdftotext`가 필요합니다.
+
+### 국내 공공사업을 예산과 공고까지 대조하기
+
+> 지자체의 전산장비 교체 수요를 찾아줘. 같은 사업의 회의록, 업무계획, 확정예산, 나라장터를 대조하고 자료가 없는 부분은 미확인으로 남겨줘.
+
+먼저 가상 사례를 만들어 보고서가 어떻게 생겼는지 확인할 수 있습니다. 아래 명령을 실행한 뒤 브라우저에서 `public-demo.html`을 여세요.
+
+```sh
+python3 outbound.py public demo --html public-demo.html
+```
+
+실제 조사에서 기관이나 사업을 모르면 먼저 회의록에서 후보를 찾습니다. 기관·사업명·회계연도를 알고 있다면 원문 주소 없이 계획과 예산을 대조할 수 있습니다.
+
+```sh
+python3 outbound.py public search 전산장비 --limit 5
+python3 outbound.py public auto --agency 춘천시 --year 2026 --project "신북 반다비 체육센터 건립" --html public-chuncheon.html
+```
+
+| 자료 | 확인할 질문 |
+|---|---|
+| 지방의회 회의록 | 현장에서 무엇이 필요하다고 했나요? |
+| 업무계획서 | 어느 부서가 무엇을 추진하나요? |
+| 확정예산서 | 같은 연도에 얼마를 확보했나요? 추경에서 바뀌었나요? |
+| 나라장터 | 공고가 나왔나요? 마감과 참가 조건은 무엇인가요? |
+
+PDF를 읽으려면 Poppler의 `pdftotext`가 필요합니다. `public auto`는 기존 나라장터 감시 원장이나 검증할 공고를 연결할 수 있습니다. 나라장터 OpenAPI 실시간 감시를 직접 쓰려면 공공데이터포털에서 해당 API 이용 승인을 받고 `DATA_GO_KR_API_KEY`를 로컬에 등록하세요. 보고서의 요청액, 해당 연도 예산, 공고 금액을 각각 확인하고 마감과 참가 조건은 최신 원문에서 대조하세요. [공공영업 사용법](PUBLIC-SALES.md)
+
+### 해외 구매 요청과 현지 파트너 찾기
+
+> Shopify 주문과 재고를 ERP에 연결하는 앱이야. 해외 구축 파트너를 찾아줘. 어느 나라와 채널을 골랐는지, 어떤 연동 경험을 확인했는지도 알려줘.
+
+대화 에이전트가 제품과 고객을 바탕으로 국가, 채널, 검색어를 정합니다. `overseas discover`의 공개 원문 경로는 14개이며, Clay·Apollo·LinkedIn·Apify 계정과 수집 API 키 없이 실행할 수 있습니다. 수출용 실물 제품은 공급 모집이나 수입 이력, 앱은 플랫폼 구축사와 도입 사례를 우선 볼 수 있습니다.
+
+보고서에서 마감이 남은 요청과 유통·구축·실증 후보를 구분해 읽으세요. 과거 수입 기록이나 시설 등록은 현지 수요를 더 확인할 자료입니다. 에이전트에게 원문과 검토 이유를 함께 요청하세요. 터미널에서 제품 설명만으로 바로 검색하려면 모델을 설치한 로컬 Ollama가 필요합니다. [해외영업 사용법](WORLD.md) · [원문 채널별 사례](OVERSEAS-SIGNALS.md)
+
+## 5. 특정 채널을 직접 실행하기
 
 ### A. 국내 채용 공고 · 투자 뉴스 · 나라장터(G2B)
 ```sh
@@ -150,8 +200,8 @@ python3 outbound.py profile ats --add "greeting:company-slug:관심회사"
    ```
 결과는 Obsidian `LinkedIn/Queue.md`와 담당자별 노트(3~6일 워밍업 체크리스트 + 300자 제한 검증된 연결 요청 + 1촌 DM + 팔로업)로 저장됩니다.
 
-### C. 해외 B2B 엔드유저 직접 영업 & 해외 대리점·총판 발굴
-해외 영업은 **최종 도입 기업 직접 영업(`--mode end_user`, 기본값)**과 **현지 대리점·총판 개척(`--mode distributor`)**을 선택해 실행합니다.
+### C. 보유한 해외 타깃 파일이나 대리점 URL로 시작하기
+파일이나 대리점 목록을 이미 확보했다면 **최종 도입 기업 직접 영업(`--mode end_user`, 기본값)**과 **현지 대리점·총판 개척(`--mode distributor`)**을 선택해 실행합니다.
 
 ```sh
 # 1) 해외 B2B 엔드유저 직접 영업 (미국·독일·일본 등 최종 고객사 발굴 + 현지 네이티브 초안)
@@ -173,7 +223,7 @@ python3 outbound.py overseas --mode distributor \
 
 ---
 
-## 5. 4단계: 발송 전 검수 · 답장 분석 · 미팅 · 도메인 점검
+## 6. 발송 전 검수 · 답장 분석 · 미팅 · 도메인 점검
 
 ### 1~4차 멀티터치 시퀀스 생성 & 스팸어/가독성 점검
 ```sh
@@ -218,7 +268,7 @@ python3 outbound.py health --domain example.com
 
 ---
 
-## 6. 실전 영업 옵스 운영 (CRM Kanban · 볼트 감사 · G2B 차분 감시 · 데일리 브리핑)
+## 7. 영업 운영 도구 (CRM 보드 · 볼트 감사 · 나라장터 감시 · 일일 브리핑)
 
 매일 영업 파이프라인을 굴릴 때 생기는 오탐·중복·보드 불일치·초안/발송 혼동을 막아주는 운영 도구입니다.
 
@@ -284,7 +334,7 @@ python3 outbound.py operations install --config setup.json --apply --verify
 
 ---
 
-## 7. 선택 효율화: TypeSafe AI Jev 연결하기
+## 8. TypeSafe AI Jev 연결하기 (선택)
 
 리드가 많아지거나 AI 초안 비용을 줄이고 싶을 때만 선택해서 켭니다.
 
@@ -302,7 +352,7 @@ python3 outbound.py operations install --config setup.json --apply --verify
 
 ---
 
-## 8. 자주 묻는 질문 (문제 해결)
+## 9. 자주 묻는 질문 (문제 해결)
 
 - **일부 채용 사이트가 `blocked(403/429)`로 뜹니다.**
   - 클라우드 서버 IP나 과도한 요청은 사이트에서 차단할 수 있습니다. `jobs_partial_ok: true`가 켜져 있으면 성공한 보드 결과만 안전하게 유지합니다. 로그인/CAPTCHA 우회는 하지 않으며, 필요 시 CSV `file` 모드로 가져올 수 있습니다.
