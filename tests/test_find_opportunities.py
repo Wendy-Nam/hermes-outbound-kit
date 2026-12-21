@@ -52,11 +52,68 @@ class FindOpportunitiesTest(unittest.TestCase):
         self.overseas = self.enterContext(patch.object(find.world, "automate", return_value=report()))
         self.browser = self.enterContext(patch.object(find.webbrowser, "open", return_value=True))
 
-    def cli(self, *args):
+    def cli(self, *args, local=True):
         output, errors = StringIO(), StringIO()
         with redirect_stdout(output), redirect_stderr(errors):
-            code = outbound.main(["find", *args])
+            code = outbound.main(["find", *(["--ai", "local"] if local else []), *args])
         return code, output.getvalue(), errors.getvalue()
+
+    def test_default_and_chat_never_start_a_model(self):
+        with patch("sys.stdin.isatty", return_value=False):
+            code, message, _ = self.cli("--product", PRODUCT, local=False)
+            self.assertEqual(code, 2)
+            self.assertIn("AGENT-QUICKSTART.md", message)
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=["1",PRODUCT,""]):
+            code, message, _ = self.cli(local=False)
+            self.assertEqual(code, 0)
+            self.assertIn(PRODUCT, message)
+        self.runtime.assert_not_called()
+        self.domestic.assert_not_called()
+        self.overseas.assert_not_called()
+
+    def test_connected_runtime_is_used_for_both_markets(self):
+        for provider in ("codex", "claude"):
+            runtime = (lambda body, timeout: body, provider)
+            with patch.object(find.connected_ai, "runtime", return_value=nullcontext(runtime)) as open_cli:
+                code, output, _ = self.cli("--ai", provider, "--product", PRODUCT, "--no-open", local=False)
+            self.assertEqual(code, 0)
+            self.assertIn(provider, output)
+            self.assertNotIn("로컬 모델", output)
+            open_cli.assert_called_once_with(provider, self.root)
+            self.assertIs(self.domestic.call_args.args[-1], runtime)
+            self.assertIs(self.overseas.call_args.args[0], runtime)
+            self.assertEqual(find.radar_strategy._api(runtime[0], "chat", {"ok": 1}), {"ok": 1})
+        self.runtime.assert_not_called()
+
+    def test_cli_failure_never_falls_back(self):
+        with patch.object(find.connected_ai.shutil, "which", return_value=None):
+            code, output, errors = self.cli("--ai", "claude", "--product", PRODUCT, local=False)
+        self.assertEqual(code, 2)
+        self.assertIn("Claude Code", errors)
+        self.assertIn("AGENT-QUICKSTART.md", output)
+        self.runtime.assert_not_called()
+        self.domestic.assert_not_called()
+
+    def test_chat_reports_pair_only_after_review(self):
+        domestic = dict(report(), review_state="reviewed")
+        domestic["channels"][0]["id"] = "minutes"
+        overseas = dict(report(), review_state="reviewed")
+        a, b = self.root / "국내.json", self.root / "해외.json"
+        a.write_text(json.dumps(domestic))
+        def pair():
+            b.write_text(json.dumps(overseas))
+            return self.cli("--reports", str(a), str(b), "--no-open", local=False)[0]
+        self.assertEqual(pair(), 0)
+        for change in ({"review_state":"pending"}, {"product":"new"}, {"customer":"other"}, {"as_of":"2020-01-01"}):
+            overseas = dict(report(), review_state="reviewed")
+            overseas.update(change)
+            self.assertEqual(pair(), 2)
+        overseas = dict(report(), review_state="reviewed")
+        overseas["channels"][0]["rows"][0]["evidence_url"]="javascript:alert(1)"
+        self.assertEqual(pair(), 2)
+        self.assertEqual(len(list(self.root.glob("output/*/index.html"))), 1)
+        self.runtime.assert_not_called()
+        self.domestic.assert_not_called()
 
     def save_profile(self):
         (self.root / "setup.json").write_text(
@@ -122,6 +179,15 @@ class FindOpportunitiesTest(unittest.TestCase):
         self.assertIn("조사 중단", text)
         self.assertTrue(index.with_name("domestic.html").exists())
         self.assertNotIn('href="overseas.html"', text)
+
+    def test_pending_ai_review_retains_files_and_returns_incomplete(self):
+        for market in (self.domestic, self.overseas):
+            market.return_value = dict(report(rows=[]), review_state="pending")
+            code, output, _ = self.cli("--product", PRODUCT, "--no-open")
+            self.assertEqual(code, 1)
+            self.assertIn("관련성 검토 미완료", output)
+            self.assertTrue(list(self.root.glob("output/*/index.html")))
+            market.return_value = report()
 
     def test_completed_search_with_zero_matches_has_report_and_explains_limits(self):
         self.domestic.return_value = report(rows=[])

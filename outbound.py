@@ -33,6 +33,8 @@ if str(ROOT) not in sys.path:
 import src  # noqa: E402,F401  (registers src/* layers on sys.path)
 
 COMMANDS: dict[str, tuple[str, list[str], str]] = {
+    "connect": ("agent_link", [], "사용 중인 Hermes·Claude Code·Codex에 조사 스킬 연결"),
+    "update": ("pack_update", [], "사용자 수정을 보존하며 기존 스킬·프리셋 갱신"),
     "find": ("find_opportunities", [], "제품 하나로 국내·해외 동시 조사와 보고서 열기"),
     "start": ("start", [], "대화형 초기 설정 및 실행 (--offline 지원)"),
     "setup": ("installer", ["setup"], "전체 설치·샘플·볼트 자동 실행 (--offline 지원)"),

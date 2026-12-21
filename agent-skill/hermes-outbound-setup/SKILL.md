@@ -11,6 +11,18 @@ description: 초보자에게 쉬운 질문을 조금씩 묻고 Hermes Desktop·�
 목표는 설치 표시가 아니라 연습 데이터, 사용자 파일 또는 지원되는 공개 소스로 회사 후보와
 사람이 검토할 초안을 실제로 확인하는 것입니다.
 
+## 기존 에이전트가 있는 경우
+
+사용자가 이미 Hermes, Claude Code 또는 Codex를 쓰고 있다면 키트의
+[AGENT-QUICKSTART.md](../../AGENT-QUICKSTART.md)를 먼저 읽습니다. 현재 대화에서 제품을 파악하고
+공개 자료 조사와 원문 검토를 진행합니다. 다시 쓸 스킬을 설치하려면 사용하는 에이전트에 맞춰
+`python3 outbound.py connect hermes`, `python3 outbound.py connect claude` 또는
+`python3 outbound.py connect codex`를 사용합니다.
+
+이전 버전의 Hermes 키트를 쓰고 있다면 [기존 버전 업데이트](../../docs/START.md#update)를 따릅니다.
+`outbound.py update --dry-run`으로 기존 팩의 갱신 내용을 확인하고, 직접 수정한 스킬과
+기존 프로필·Obsidian 볼트는 같은 위치에서 계속 사용합니다.
+
 ## 설명 톤과 질문 대응
 
 - 친절하고 차분한 한국어 존댓말을 씁니다. 모르는 것을 당연하게 여기고 사용자를 탓하거나

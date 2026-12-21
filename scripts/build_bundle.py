@@ -13,6 +13,8 @@ INTERNAL = {
 files = [
     'README.md',
     'AGENTS.md',
+    'CLAUDE.md',
+    'AGENT-QUICKSTART.md',
     'LICENSE',
     'outbound.py',
     'wizard.html',

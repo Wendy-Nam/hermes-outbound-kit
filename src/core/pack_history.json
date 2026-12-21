@@ -1,0 +1,240 @@
+{
+  "presets/b2b-saas.json": [
+    "328adfff0460bb38fd3fa745f409e290a402a1b204317189f0a6415cdf61583f"
+  ],
+  "presets/cloud-security-it.json": [
+    "90c52c1a84c2845d7cc053fb76c398df69465c04869e6390510d8ca8f7f7a989"
+  ],
+  "presets/fintech-finance.json": [
+    "3530a2ea32ff3c91b401ecf32f977286fc39e87a08f1e9b61f9040b06bec56ce"
+  ],
+  "presets/freelance-ai-instructor.json": [
+    "8130395c379073d9c7c8717926063779b51622a61a1173b16da8c4dd2242c470"
+  ],
+  "presets/hr-recruiting.json": [
+    "9359bd662c2f4b79eeccf7b9292d82efbabb58acc67d75acd87481a81954f8bc"
+  ],
+  "presets/logistics-trade.json": [
+    "c008ecc8e0da73ac5b03f651e9eb66392902e0a96c6f09cc9e76c51bdb72b3d8"
+  ],
+  "presets/manufacturing-smartfactory.json": [
+    "ea817526ead2fbabe908ee740593205d1915abd8ebdfd12a9a872f5c1671cd55"
+  ],
+  "presets/marketing-commerce.json": [
+    "ecb0ca69909e189dd5ec12f115c01d111f4f9a70c7d31be0637cfdbcfec8eacf"
+  ],
+  "presets/overseas-b2b-direct.json": [
+    "f39f7e9a3a2d926d0f922b54b8dfc2c9ad9c98fc70fb65f50fa2b35fae2657b3"
+  ],
+  "presets/overseas-distributor.json": [
+    "7677d5cbf5504bc13a25441907c283962868fe65c93f68a5ec2bc0a548aefb70"
+  ],
+  "presets/public-b2g.json": [
+    "93051459f95850fc878a0d4f59268e6fa1539c12d4a8096e93e8d6ff4570028e",
+    "b49d60a803e40b44aee6b52c0b0f14033f83e8af8f7bfc47fd263e312884f18c"
+  ],
+  "skills/account-crm/SKILL.md": [
+    "a69f1c0f0cec6eeadc6a9a7c7227f91b0448889281ea080b85c025df2130d57c"
+  ],
+  "skills/account-crm/scripts/account_crm.py": [
+    "cf0fbd536d9f4f2d46924d81542665155fcfa80a483b74ab652445461ff0aacb"
+  ],
+  "skills/account-crm/scripts/gtm_vault.py": [
+    "a5fae4f86cb5504c6f57b5854ef1d5a913777c24fbdccac588c191d92fdac58d"
+  ],
+  "skills/ats-search/SKILL.md": [
+    "feceefa0d5c5bd5473d10323f6db31f6097ba5e99785b51347637c1ce8e73b9c"
+  ],
+  "skills/ats-search/data/ats-targets.json": [
+    "9ab09241e4fdec06be18406c35c70bab89022ae0df14ef47cdded9bec1053bb7"
+  ],
+  "skills/ats-search/scripts/ats_search.py": [
+    "3b822622978c8a18711839c7ba1d4c1a97dfbb6b041adb501811eb7b3af3e30c"
+  ],
+  "skills/buying-signals/SKILL.md": [
+    "351eb185fb12f4227af9934bb02a45afeebe1e4efcf92d0c0135721a381755e7",
+    "3e4c24f66cc0ff758f013eee8b5061ec3864437b9c34dfea234977967f194191",
+    "bd4dd8dd891cd720e014d7705f0ef942899e8b6a757083fa7a82af88ea467202"
+  ],
+  "skills/cold-outreach-draft/SKILL.md": [
+    "0744d23a3e0b00c880fe0685e9c6d31c9add5ab87aeb9180eec5ee7d1a8bc761"
+  ],
+  "skills/cold-outreach-draft/references/instructor-proposal-template.md": [
+    "3cf8b8d1c654f21c20138859b03142408410651be3801c07a66791a124af8849"
+  ],
+  "skills/cold-outreach-draft/references/profiles/_template.json": [
+    "925313a62ed8e9dbf1c3e20dca5f78cd4da8c0415fc46310ffb5bb2b6e7ed0f8"
+  ],
+  "skills/cold-outreach-draft/references/profiles/example-freelance-instructor.json": [
+    "405d51a1c99a3830ac3a13d7f341c4e4c193f804894f60d02cb9c7c43937fb57"
+  ],
+  "skills/cold-outreach-draft/references/profiles/example-helpdesk.json": [
+    "7cb486e42f87931ce3650b6b874a7664bd19cba005b47cd3cbb10b88c6c57b8e"
+  ],
+  "skills/cold-outreach-draft/references/sample-leads.csv": [
+    "d95b3be7dae7accf64d352fc582bb8ad4d419055efcc55f1f6ec3e6e3fc07861"
+  ],
+  "skills/cold-outreach-draft/references/writing-rules.md": [
+    "d85086d80d82281aff5431c3f8bc4287a134f43c1256562e64f59cb9b628968e"
+  ],
+  "skills/cold-outreach-draft/scripts/collect_contacts.py": [
+    "a39b14d8c65a71a3bf99f7c5c4c43ab55e45c8b3adf345fce8d33136183b7f28"
+  ],
+  "skills/cold-outreach-draft/scripts/gen_drafts.py": [
+    "e203422f006195e7bd13763c35989fe91c4b1e7d8d3e61fd62c859cfe159adf7"
+  ],
+  "skills/evidence-to-outreach/SKILL.md": [
+    "d2317e42ed2df1c7e5f80ce80911c419c631976db019d42aafc8b976b50be8e8"
+  ],
+  "skills/funding-signal-search/SKILL.md": [
+    "ed0a00045b65955e703f4deb05b39bf0a860c39dfa5d7a3c394329476da8b68c"
+  ],
+  "skills/funding-signal-search/scripts/funding_search.py": [
+    "f81dda476b6a3bdc490547cc3c6d33b7bc97b7a8643f81f6b9ac873628925ffe"
+  ],
+  "skills/gtm-copy-qa/SKILL.md": [
+    "3f9d67ae7b01cf47b57831278a335b3c65becbfd7831230d967f361003cb5fdb"
+  ],
+  "skills/gtm-icp-brief/SKILL.md": [
+    "52483c25a91c763691cbb99619e16a8ef7e1cd53fbf079fcc378aaa869626a47"
+  ],
+  "skills/gtm-list-qa/SKILL.md": [
+    "2fad319de4fee73e01f9dc8e2fcab921c2fe483b63a11d41743cc7a23cdd40e2"
+  ],
+  "skills/hiring-signal-enrich/SKILL.md": [
+    "60bac38a2710e8101f9047042e3c89da932cac22a6601cca940486e7ae6bd91c"
+  ],
+  "skills/hiring-signal-enrich/scripts/hiring_enrich.py": [
+    "1dfb6f3fd3b6233546702331e31333646a6514657a6bf83538d25ef51bb832d2"
+  ],
+  "skills/korean-humanizer/SKILL.md": [
+    "d22e8693d28aef961d1fd2db116be14fd14721fcc38fdee4cbfad13967c92e6e"
+  ],
+  "skills/korean-humanizer/references/ai-tell-taxonomy.md": [
+    "d6feaf0ccda3818b29d59931b7b80baeec8178d5f3fe807eaad949804f5117d6"
+  ],
+  "skills/korean-humanizer/references/english-ai-tells.md": [
+    "6ae87d70d00ba3fc9e11cec7ab41b0322291d16f1f97f3077d0f0a88f6a34f53"
+  ],
+  "skills/korean-humanizer/references/humanizer-LICENSE": [
+    "4ac4810254ab36d45419141aeb8e69bf50652cfafe5b2dab947d06d44e5cbf96"
+  ],
+  "skills/korean-public-research/SKILL.md": [
+    "3d1d473f5de26eff64763ae8339bd293e0714c2db56742b5d392f7eb33529acf",
+    "a64d401fa83d43f84ab95bd2413c7816a8a563f3d875fda2b34b638444490000",
+    "cabcf4f00f11fd3efb6aad2d2ccdb2cc28512221d94e5cfbcafe067f08229f31",
+    "cbc1408f9073bc8ff03e98d7aee5d36557620f1eccf9cbe42fa124d44560d050"
+  ],
+  "skills/kr-search/SKILL.md": [
+    "32a56eddf878c77a1ba52310539a1fe6a8a4a24917089c7ea618d743354adcd2"
+  ],
+  "skills/kr-search/scripts/kr_job_search.py": [
+    "73f021611abdaf3f729c55fff1e5510b12f18dd1b5c00169980d331cf63b0d2d"
+  ],
+  "skills/lead-prospecting/SKILL.md": [
+    "036c66e8e701697412ffd6d98859138b5c68f4d76667eec856774819661eb3cb",
+    "2cde3e1a74497332d532e313ea73f23a952f924ed20be6e748daa08c5bcb163e",
+    "499a13fadea80b6a3a35737b6d53c2d90e49d72b17deadef020f0eb0a76b0f44"
+  ],
+  "skills/lead-prospecting/references/bant-signals.md": [
+    "2228fea05eb258e8715c759642b906022ecbd1e3a427c65eae8f1e4a35b49bab"
+  ],
+  "skills/lead-prospecting/references/methodology.md": [
+    "0ebb6cc2ff61bfbf37ab7570442fbdfd0db2f2901e341ce1cf91c2ccd1166b0b"
+  ],
+  "skills/lead-prospecting/scripts/lead_scorer.py": [
+    "f654971be4e2c9a8c985de7592071879f39e9d8478b30208b1c0e27a6ee69182"
+  ],
+  "skills/lead-prospecting/templates/bant-evaluation.md": [
+    "39ba6cf43edc6c302a1171ae9855315bcef2c6072ad586bfdce67957b99f0107"
+  ],
+  "skills/lead-prospecting/templates/lead-profile.md": [
+    "b7a9899fe76d0e2800a1989a2fd801d5ecd2132b9656eaeffc681c038156e174"
+  ],
+  "skills/lead-prospecting/templates/proposal-outline.md": [
+    "a54f45943088f5919a2789da412268055af398deca1ec64aa301c50663bbcf56"
+  ],
+  "skills/linkedin-cold-messaging/SKILL.md": [
+    "b848b1a35bc0b86d021d388660a3fbf7ac775dc0a7522399dc988db5224bd459"
+  ],
+  "skills/naver-news-search/SKILL.md": [
+    "d72e234796ee9aaff9e63c2f1b73ba0da5b93cd8a6cf9365c1a61830b07a05ec"
+  ],
+  "skills/naver-news-search/references/daily-briefing-heuristics.md": [
+    "a1c4386330d2f2e8f1b7dcf40b8fad33b2e22caa68acca134f2cdd3a553bf59d"
+  ],
+  "skills/news-monitoring-briefing/SKILL.md": [
+    "5018df4b705cfd5ed2f5ce72db80bdae1c644b30dd891f399e10512bd5dcee80"
+  ],
+  "skills/news-monitoring-briefing/references/composio-world-news-workflow.md": [
+    "4cfb96133111708c96f2f71b6effe58607a4f3ec36f0b91d70959363bbe965fb"
+  ],
+  "skills/news-monitoring-briefing/references/live-disaster-news-verification.md": [
+    "bcc70af4a506be6e55cf34ff1484575fc1d0e52b2408549bb8e4865af820a566"
+  ],
+  "skills/outbound-scoring/SKILL.md": [
+    "790635ae7c93a0d8dba178e455b332d8fd67c93153177badfa62029960eccc2b"
+  ],
+  "skills/outbound-scoring/sales-profile.json": [
+    "1ecfec5f364ce3603bfabbc7f028cc593066cc1be55dbc5fb3c023628bd9f479"
+  ],
+  "skills/outbound-scoring/scripts/account_score.py": [
+    "c263125897a6486e599cb9fdd016db5b76a091fdf21d37d75612b650393134bb"
+  ],
+  "skills/outbound-scoring/scripts/signals_to_accounts.py": [
+    "1a8c41a78df87b9a01f59e38d396eacbc4f6d91345bec500a3392922da4e0fca"
+  ],
+  "skills/outbound/SKILL.md": [
+    "4dba573592ac35c5f7a2612d27847d2739978471d147071356e3a4e5daf358e9",
+    "87917377e73f2070701887680be2c581585c3f41dfc7cc2a047abf4dd4c94cde",
+    "88a4b14d85233fb90b501c11ecf52ae4701f0f6874f70b5e6cd0d5857384ecd0",
+    "ff68aa7ffe350548b3190254343cff1db97e443c5bb1ba76c9db87f617371224"
+  ],
+  "skills/overseas-partner-research/SKILL.md": [
+    "05415310cf7d3d2333dc10a9cc90ab4649feda32b7b93069307b731881f6094d",
+    "aa14933545311efd4751494d42da46ebf2fe7754dc94ef7b035ae64dc580b1c5",
+    "b6100282a718d427adb053455e302ac81adcede3c7626419cd235a65a7007fcf"
+  ],
+  "skills/profile-customizer/SKILL.md": [
+    "6787e5dabe14bad2c88edd2393b59663e44793a245c66d3eb7a8f3bf6153185a"
+  ],
+  "skills/prospect-research/SKILL.md": [
+    "bd0f68726b7df8efd99e12f0a65202f69d78fdc490dc574f2ce53d9b72db67b8"
+  ],
+  "skills/prospect-research/references/linkedin-apify-prospect-example.md": [
+    "a6d45ac43200300dba5c736407075e0cfa16343f9fdc29f1d9be1295dc08c065"
+  ],
+  "skills/prospect-research/references/linkedin-public-metadata-recipe.md": [
+    "842589ea2236f0e9e1448468bbfff3bf0f50683e44b32f236ced54e049323d6a"
+  ],
+  "skills/sales-job-sourcing/SKILL.md": [
+    "e0e8b7a6f6e117eb09d69aed9cd5a90e4b2ab12340994e87275a2e3caf14810a"
+  ],
+  "skills/signal-outreach-draft/SKILL.md": [
+    "10b2c3d7318422f520939a90309e056686cae9e0bbe56d54bcd70b1398ab7ff8"
+  ],
+  "skills/signal-outreach-draft/profile.example.json": [
+    "e9d641a1795517848bb56072d6c49f47d713481ef7305b6f2b12156ec00e0338"
+  ],
+  "skills/signal-outreach-draft/scripts/signal_outreach.py": [
+    "8f43a6b24d1371a262fb1850d5238103d90ceeae61b653e1bf918a2999d712c5"
+  ],
+  "skills/wanted-search/SKILL.md": [
+    "2acc960310f5f124213c6932e91468e07e0b1cd4d66c8b65e26ab3d57c233c46"
+  ],
+  "skills/wanted-search/scripts/wanted_search.py": [
+    "f96e0bad05a8f9144e72a02097e64a24045be20e459d1ed8fbd94d6c939d6c6f"
+  ],
+  "skills/web-reader/SKILL.md": [
+    "eb02909f34f07ae82bfe0e216aac467d2ab70b1d7fc3e689f0492f44d7d81ec6"
+  ],
+  "vault/Inbox/Brief.md": [
+    "5d1b1360ef11c3e08ed081246c25fa5f1fff7d9acbd82c8e58ccf6baa5246123"
+  ],
+  "vault/README.md": [
+    "bf63a405366c126fd2a5c9be36d6540dadfe3d3f66851ffe380cc88068757eef"
+  ],
+  "vault/seed/normalized-records.json": [
+    "0fcfed766b474140506ee1411af0989a4ad625143dbb47a7e3a3ae478945078f"
+  ]
+}

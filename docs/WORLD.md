@@ -1,10 +1,10 @@
 # 내 제품으로 해외 영업기회 찾기
 
-Hermes에서 이렇게 부탁하세요.
+키트 폴더를 Hermes·Claude Code·Codex에서 열고 `AGENT-QUICKSTART.md`를 읽도록 한 뒤 이렇게 요청하세요.
 
 > 땅에 묻힌 수도관에서 물 새는 위치를 소리로 찾는 장비를 팔아. 제품에 맞는 국가에서 구매 공고와 현지 유통·실증 파트너를 찾아줘.
 
-Hermes는 제품의 쓰임과 구매 주체를 파악하고, 그들이 남기는 공개 문서를 기준으로 나라와 조사 채널을 고릅니다. 제품 설명이나 저장된 프로필로 시작할 수 있습니다. Python 3.11+와 인터넷 연결을 사용합니다. Clay, Apollo, LinkedIn, Apify 계정과 수집용 API 키는 필요 없습니다.
+현재 연결된 에이전트가 제품의 쓰임과 구매 주체를 파악하고, 그들이 남기는 공개 문서를 기준으로 나라와 조사 채널을 고릅니다. 제품 설명이나 저장된 프로필로 시작할 수 있습니다. Python 3.11+와 인터넷 연결을 사용합니다. Clay, Apollo, LinkedIn, Apify 계정과 수집용 API 키는 필요 없습니다.
 
 ## 어떤 자료를 수집하나요?
 
@@ -36,12 +36,12 @@ Hermes는 제품의 쓰임과 구매 주체를 파악하고, 그들이 남기는
 python3 outbound.py overseas discover --product '쇼핑몰 주문과 ERP 재고를 동기화하는 앱' --brief
 ```
 
-Hermes에서는 위 결과의 JSON 형식에 맞춰 에이전트가 계획을 만들고 `--strategy - --json --save`로 넘겨 수집합니다. 당일 수집한 자료에서 관련 후보 번호를 골라 `--review`와 `--keep`으로 확정하고, `--html`로 보고서를 저장합니다. `--notes`에 평가 JSON을 제공하면 후보별 근거와 판단을 함께 남길 수 있습니다. `--vault`는 검토를 마친 후보가 있을 때 Obsidian `Market Intelligence/Radar`에 기록합니다. [에이전트 스킬](../pack/skills/overseas-partner-research/SKILL.md)
+대화 에이전트는 위 결과의 JSON 형식에 맞춰 계획을 만들고 `--strategy - --json --save 원본.json`로 넘겨 수집합니다. 당일 수집한 자료에서 관련 후보 번호를 골라 `--review`와 `--keep`으로 확정하고, `--html`로 보고서를 저장합니다. `--notes`에 평가 JSON을 제공하면 후보별 근거와 판단을 함께 남길 수 있습니다. `--vault`는 검토를 마친 후보가 있을 때 Obsidian `Market Intelligence/Radar`에 기록합니다. [에이전트 스킬](../pack/skills/overseas-partner-research/SKILL.md)
 
-로컬 Ollama에 대화 모델이 설치되어 있다면 터미널에서 바로 조사하고 HTML을 만들 수 있습니다. 모델과 원문 품질에 따라 후보가 누락되거나 무관한 항목이 섞일 수 있으니 보고서에서 근거를 확인하세요.
+이미 설치한 로컬 Ollama를 직접 쓰려면 `--planner local`을 명시합니다. 기본 조사 흐름에서는 현재 대화 에이전트가 계획과 근거 검토를 맡습니다.
 
 ```bash
-python3 outbound.py overseas discover --product '쇼핑몰 주문과 ERP 재고를 동기화하는 앱' --html output/overseas.html
+python3 outbound.py overseas discover --product '쇼핑몰 주문과 ERP 재고를 동기화하는 앱' --planner local --html output/overseas.html
 ```
 
 원하는 나라가 정해져 있으면 `--country`로 선택 범위를 좁힐 수 있습니다. 조사와 보고서에는 발송 과정이 포함되지 않습니다.

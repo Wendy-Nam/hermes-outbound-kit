@@ -1,5 +1,7 @@
 # Hermes Outbound Kit — Agent Guardrails (`AGENTS.md`)
 
+국내·해외 영업기회 조사 요청은 [현재 대화에서 조사하기](AGENT-QUICKSTART.md)를 따라 진행한다. 제품 이해와 검토를 현재 대화에서 수행하고 로컬 모델을 자동 실행하지 않는다.
+
 이 저장소를 사용하는 모든 AI 에이전트(Hermes, Claude Code, Cursor 등)는 아웃바운드 리서치·타깃팅·초안 작성 전에 아래 5가지 하드 규칙을 반드시 지킨다.
 
 ## 1. 근거 URL 없는 가짜 타깃 금지

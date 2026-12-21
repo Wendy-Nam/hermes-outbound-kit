@@ -91,7 +91,15 @@ def prompt(profile, retry=""):
     return GUIDE + "\n" + retry + "\n입력 " + json.dumps(fields, ensure_ascii=False)
 
 
+def runtime_label(runtime):
+    return runtime[1] if callable(runtime[0]) else "로컬 모델 · " + runtime[1]
+
+
 def _api(port, path, body=None, timeout=2):
+    if callable(port):
+        if path != "chat":
+            raise ValueError("대화 요청만 지원합니다.")
+        return port(body, timeout)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}",
                                  data=json.dumps(body).encode() if body else None,

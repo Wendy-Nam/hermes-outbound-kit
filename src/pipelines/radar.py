@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import sys
@@ -20,6 +19,7 @@ import radar_minutes
 import radar_open
 import radar_strategy as strategy
 from radar_web import public_url
+from search_profile import load_search_profile
 from sources_ats import _norm_company_key
 
 COLLECT = {"minutes": radar_minutes.collect, "open": radar_open.collect,
@@ -260,7 +260,7 @@ def _active(report):
 
 def research(profile, limit, plan, runtime):
     proposal = strategy.generate(runtime, profile)
-    method = "로컬 모델 · " + runtime[1]
+    method = strategy.runtime_label(runtime)
     reports = []
     for attempt in range(2):
         current = investigate(profile, limit if plan else min(20, limit + 3), plan,
@@ -272,6 +272,7 @@ def research(profile, limit, plan, runtime):
         try:
             selected = strategy.relevant(runtime, profile, rows)
         except MODEL_FAILURE:
+            current["review_state"] = "pending"
             current["message"] = "모델이 관련성을 검토하지 못했습니다. 원문을 직접 대조하세요."
             for row in rows:
                 row["status"] = "review"
@@ -374,8 +375,8 @@ def main(argv=None):
     mode.add_argument("--review", type=Path, help="에이전트가 대조한 이전 --strategy JSON 파일")
     parser.add_argument("--keep", help="검토 후 남길 자료 번호 목록 또는 none")
     mode.add_argument("--strategy", help="대화 에이전트가 작성한 계획 JSON 파일 또는 표준 입력(-)")
-    mode.add_argument("--planner", choices=["auto", "local", "rules"], default="auto",
-                      help="기본은 로컬 모델 우선. rules는 모델 없이 기존 규칙만 사용")
+    mode.add_argument("--planner", choices=["auto", "local", "rules"], default="rules",
+                      help="기본은 규칙만 사용. local과 auto는 기존 로컬 모델 사용")
     mode.add_argument("--brief", action="store_true", help="대화 에이전트용 지침과 형식 출력")
     parser.add_argument("--plan", action="store_true", help="검색 없이 채널과 선정 이유 확인")
     parser.add_argument("--json", action="store_true", help="표준 출력에 JSON 표시")
@@ -394,13 +395,8 @@ def main(argv=None):
         return output(report, args)
     if args.plan and (args.html or args.vault):
         parser.error("--plan은 조회와 저장을 생략합니다.")
-    config = args.config or Path("setup.json")
-    if not args.config and not config.is_file():
-        config = Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser() / "outbound-profile.json"
     try:
-        data = json.loads(config.expanduser().read_text(encoding="utf-8-sig")) if args.config or config.is_file() else {}
-        if not isinstance(data, dict):
-            raise ValueError
+        data = load_search_profile(args.config)
     except (OSError, ValueError):
         parser.error("제품 설정 JSON을 확인하세요.")
     if args.product is not None:

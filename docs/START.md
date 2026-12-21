@@ -10,13 +10,19 @@
 
 ## 2. 사용할 방법 고르기
 
-**국내·해외 보고서부터 만들려면** [README의 첫 조사](../README.md#first)를 따라 하세요. AI 에이전트를 사용하거나, 로컬 모델을 설치한 뒤 `Find.command` 또는 `Find.bat`을 열면 됩니다. `setup.json`이 있으면 입력한 제품을 사용하고, 없으면 실행 창에서 제품을 묻습니다. 새 제품이라면 설정 파일만 교체하세요. 3번의 Hermes 설치는 채팅과 영업 관리 기능을 함께 쓰려는 분을 위한 선택 단계입니다.
+**이미 사용하는 Hermes, Claude Code 또는 Codex가 있으면** 키트 폴더를 그 앱에서 열고 `AGENT-QUICKSTART.md`를 읽어 국내와 해외 영업기회를 조사해 달라고 요청하세요. 인터넷과 Python 3.11 이상이 필요합니다. 제품과 고객은 대화로 알려 주거나 기존 `setup.json`에서 읽도록 요청할 수 있습니다.
 
-| 지금 상황 | 시작할 곳 |
-|---|---|
-| 파일을 읽고 명령을 실행하는 AI 에이전트가 이미 있어요 | Python 확인 후 [4번](#ask)으로 이동합니다. 에이전트에서 키트 폴더를 엽니다. |
-| 영업용 Hermes를 새로 설치하고 싶어요 | Python을 확인하고 3번부터 진행합니다. |
-| 터미널에서 필요한 기능만 실행할게요 | Python 확인 후 [5번](#cli)에서 명령을 고릅니다. |
+스킬을 다음에도 쓰려면 아래 명령 중 사용하는 에이전트에 맞는 한 줄을 실행하세요. Windows에서는 `python3` 대신 `py -3`을 사용합니다.
+
+```sh
+python3 outbound.py connect hermes
+python3 outbound.py connect claude
+python3 outbound.py connect codex
+```
+
+연결 후 새 채팅에서 Hermes·Claude Code는 `/hermes-outbound-kit`, Codex는 `$hermes-outbound-kit`을 선택합니다. 연결 위치를 미리 보려면 `--dry-run`을, 별도 설치 위치가 있으면 `--home` 뒤에 `skills` 폴더가 들어 있는 경로를 붙입니다. 앱에 스킬이 표시되지 않을 때는 키트 폴더를 열고 `AGENT-QUICKSTART.md`를 읽으라고 요청하면 됩니다.
+
+Mac의 `Find.command` 또는 Windows의 `Find.bat`에서도 시작할 수 있습니다. 메뉴의 **기존 채팅**을 선택해 요청문을 복사하거나, 로그인한 Codex CLI 또는 Claude Code CLI를 선택해 실행합니다.
 
 ### Python 확인
 
@@ -29,7 +35,9 @@
 
 Python이 없거나 버전이 낮으면 [Python 공식 다운로드](https://www.python.org/downloads/)에서 설치하고 터미널을 다시 엽니다. 아래 예시에서 Windows는 `python3`을 `py -3`으로 바꾸세요. 기본 명령에는 별도의 `pip install`이 필요 없습니다.
 
-## 3. 내 컴퓨터에 영업용 Hermes 설치하기
+## 3. 새 Hermes 설치와 연습 실행
+
+이미 사용하는 에이전트가 있으면 [4번](#ask)으로 이동합니다. 새 엔진이나 연습용 Obsidian 노트가 필요할 때 아래 절차를 사용하세요.
 
 ### 설정 만들기
 
@@ -66,7 +74,7 @@ python3 outbound.py kit chat
 <a id="ask"></a>
 ## 4. 제품 설명으로 첫 조사 요청하기
 
-키트 폴더를 에이전트의 작업 폴더로 열고 다음 예시 중 하나를 붙여 넣으세요. 제품과 사용 현장만 바꿔도 됩니다. 공개 가능한 용어를 사용하세요. 국내·해외 조사에서 검색어는 외부 사이트에 전달됩니다.
+키트 폴더를 에이전트의 작업 폴더로 열고 `AGENT-QUICKSTART.md`를 읽도록 요청한 뒤 아래 예시 중 하나를 붙여 넣으세요. 제품과 사용 현장만 바꿔도 됩니다. 공개 가능한 용어를 사용하세요. 국내·해외 조사에서 검색어는 외부 사이트에 전달됩니다.
 
 **국내 고객을 처음 찾는다면**
 
@@ -85,30 +93,26 @@ python3 outbound.py kit chat
 <a id="cli"></a>
 ## 5. 터미널에서 직접 실행하기
 
-로컬 Ollama 대화 모델이 있으면 `python3 outbound.py find`로 국내와 해외를 한 번에 조사합니다. 키트 폴더의 `output` 아래에 실행별 폴더를 만들고 `index.html`을 엽니다. 별도 제품을 한 번만 조사하려면 `python3 outbound.py find --product "제품과 사용 현장"`을 쓰세요. 자동으로 브라우저를 열지 않으려면 `--no-open`을 붙입니다.
-
-아래 명령은 각각 독립적으로 실행할 수 있습니다. `--html` 뒤의 파일을 키트 폴더에서 열면 됩니다. 같은 이름을 다시 쓰면 보고서가 갱신됩니다.
-
-| 원하는 작업 | 필요한 것 |
-|---|---|
-| 가상 사례로 실행 확인 | Python |
-| 국내 조사 | 인터넷. 기본 모드는 로컬 모델을 사용할 수 없으면 규칙으로 조사합니다. |
-| 공공사업 대조 | 인터넷과 PDF를 읽는 Poppler의 `pdftotext`. 별도 나라장터 API 감시에는 인증키가 필요합니다. |
-| 해외 조사 | 인터넷과 Ollama에 설치된 대화 모델. 위의 대화 에이전트 방식은 Ollama 없이 실행할 수 있습니다. |
+로그인한 Codex CLI 또는 Claude Code CLI로 국내와 해외를 한 번에 조사할 수 있습니다. 다음 중 하나를 실행하세요.
 
 ```sh
-# 연습 보고서를 직접 만들기
+python3 outbound.py find --ai codex
+python3 outbound.py find --ai claude
+```
+
+`setup.json`에 저장된 제품을 쓰거나 실행 중에 제품을 입력합니다. 한 번만 다른 제품을 조사하려면 `--product "제품과 사용 현장"`를 붙입니다. 별도로 저장한 결과 파일은 키트 폴더의 `output`에서 확인하세요.
+
+저장한 제품을 자동으로 찾을 때는 키트 폴더의 `setup.json`, 설치된 `outbound-profile.json` 순으로 확인합니다. 다른 폴더의 설정은 `--config "기존 경로/setup.json"`으로 지정하세요. 설정과 설치 폴더의 `do-not-contact.txt`에 있는 제외 대상은 검색 결과를 걸러낼 때 사용합니다.
+
+CLI 인증이 만료되면 해당 앱에서 다시 로그인하거나 현재 대화에서 [4번](#ask)을 이용하세요. 기존 자동 실행에 로컬 모델을 계속 쓰는 경우에만 `python3 outbound.py find --ai local`로 실행하세요.
+
+연결한 AI 없이 다음과 같은 규칙 기반 국내 검색과 공공 예제를 실행할 수 있습니다. 공공사업 PDF 대조에는 Poppler의 `pdftotext`가 필요하며 나라장터 API 감시는 별도 인증키를 사용합니다.
+
+```sh
 python3 outbound.py public demo --html demo.html
-
-# 국내 고객 조사
 python3 outbound.py radar --product "고객 상담 이력 통합 도구" --html domestic.html
-
-# 회의록 검색 후 사업별 자료 대조
 python3 outbound.py public search 전산장비 --limit 5
 python3 outbound.py public auto --agency 춘천시 --year 2026 --project "신북 반다비 체육센터 건립" --html budget.html
-
-# 설치된 로컬 대화 모델로 해외 조사
-python3 outbound.py overseas discover --product "Shopify 주문과 재고를 ERP와 연결하는 앱" --html overseas.html
 ```
 
 [국내 조사 범위](RADAR.md) · [예산과 공고 대조](PUBLIC-SALES.md) · [해외 14개 채널](WORLD.md) · [채용·투자 등 반복 수집](WORKFLOWS.md)
@@ -116,11 +120,10 @@ python3 outbound.py overseas discover --product "Shopify 주문과 재고를 ERP
 <a id="update"></a>
 ## 기존 버전 업데이트
 
-- **ZIP 사용자**는 새 ZIP을 다른 폴더에 풉니다. 기존 `setup.json`, 개인 자료와 결과를 백업하고 새 폴더에 필요한 설정 파일만 복사합니다. 새 폴더에서 `python3 outbound.py validate --config setup.json`으로 확인합니다.
-- **Git 사용자**는 `main` 브랜치에서 로컬 변경을 먼저 확인한 뒤 `git pull --ff-only`로 받습니다. 중단되면 작업 중인 변경을 먼저 보존하세요.
-- **이미 설치된 스킬**과 저장소의 파일은 따로 관리됩니다. 변경된 파일은 설치기가 덮어쓰지 않습니다. 바로 쓰려면 새 키트 폴더를 열어 [4번](#ask)의 스킬을 직접 읽도록 요청하세요. 기존 스킬을 갱신할 때는 설치 폴더의 `skills`와 키트의 `pack/skills`를 비교해 직접 수정한 내용을 보존하세요.
-
-기본 설치 폴더는 macOS·Linux에서 `~/.hermes-outbound`, Windows에서 `%LOCALAPPDATA%\hermes-outbound`입니다. 본인이 지정한 설치 위치가 있다면 그 폴더를 확인하세요.
+1. **ZIP을 쓰는 경우** 새 ZIP을 다른 폴더에 풉니다. 기존 폴더를 보관하고 필요한 경우 `setup.json` 사본을 새 키트에 둡니다. Obsidian 볼트, 결과 기록과 인증 파일은 원래 위치에서 계속 사용합니다.
+2. **Git을 쓰는 경우** 기존 수정 내용을 확인한 뒤 `main` 브랜치에서 `git pull --ff-only`로 키트 소스를 갱신합니다.
+3. **기존 Hermes 영업 스킬도 갱신하는 경우** 새 키트에서 `python3 outbound.py update --dry-run`으로 확인한 뒤 `python3 outbound.py update`를 실행합니다. 기존 키트 설치 경로가 기본값과 다르면 두 명령에 `--home "설치 경로"`를 붙입니다. 직접 수정한 스킬과 고객 설정은 보존됩니다. 교체한 파일의 사본은 설치 폴더의 `.outbound-kit/backups`에 남습니다. 결과에 나온 업데이트 대상과 보존 파일을 확인하세요.
+4. **에이전트에 연결했던 경우** 새 폴더에서 이전에 쓴 `connect hermes`, `connect claude` 또는 `connect codex` 명령을 다시 실행합니다. `--home`을 지정했다면 같은 경로를 사용하세요. 키트를 직접 읽는 방식은 새 폴더를 열면 됩니다.
 
 ## 자주 막히는 곳
 
@@ -130,7 +133,7 @@ python3 outbound.py overseas discover --product "Shopify 주문과 재고를 ERP
 | 질문이 다시 나오거나 설정을 못 읽음 | `setup.json`이 다운로드 폴더에 남아 있거나 `setup (1).json` 또는 `setup.json.txt`로 저장됐는지 확인합니다. |
 | `기존 변경을 보존했습니다` | 이전 프로필이나 스킬과 내용이 다릅니다. 위의 업데이트 절차를 따릅니다. |
 | `sample_ready`인데 채팅이 열리지 않음 | 3번의 실제 대화 연결을 진행합니다. `python3 outbound.py doctor`로 설치 상태를 확인할 수 있습니다. |
-| 해외 조사에서 로컬 모델 오류 | 대화 에이전트로 4번을 진행하거나 `ollama list`에서 설치된 대화 모델을 확인합니다. |
+| 해외 조사 중 에이전트 연결 안내 | 기존 Hermes·Claude Code·Codex 채팅에서 [4번](#ask)을 진행합니다. |
 | PDF나 검색 결과가 비어 있음 | `pdftotext -v`와 보고서의 조회 실패 안내를 확인합니다. 스캔 문서와 비공개 자료는 읽지 못할 수 있습니다. |
 
 인증키나 비밀번호를 채팅, `setup.json` 또는 공개 저장소에 넣지 마세요. [서비스별 안전한 연결 방법](SERVICES.md)을 참고하세요.

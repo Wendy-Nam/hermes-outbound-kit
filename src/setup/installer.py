@@ -40,7 +40,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def tool_fingerprint():
     digest = hashlib.sha256()
-    targets = [ROOT / 'outbound.py', *sorted((ROOT / 'src').rglob('*.py'))]
+    targets = [ROOT / 'outbound.py', *sorted((ROOT / 'src').rglob('*.py')),
+               *sorted((ROOT / 'pack').rglob('*'))]
     for path in targets:
         if path.is_file() and '__pycache__' not in path.parts:
             digest.update(str(path.relative_to(ROOT)).encode())
@@ -370,7 +371,12 @@ def main(argv=None):
         for step in selected:
             phase=step
             saved=previous.get(step,{})
-            if saved.get('status') in {'passed','configured'} and saved.get('exit_code') == 0:
+            completed = saved.get('status') in {'passed','configured'}
+            # A new release refreshes the pack without replaying the same completed workflow.
+            released = (saved.get('status') == 'stale_tools' and step == 'workflow'
+                        and saved.get('execution_context') == context
+                        and saved.get('evidence', {}).get('phase_executed'))
+            if (completed or released) and saved.get('exit_code') == 0:
                 results.append({'step':step,'status':'reused','message':'같은 설정으로 완료한 단계입니다.'})
                 print(LABELS[step]+'의 완료 기록을 확인했습니다.')
                 continue

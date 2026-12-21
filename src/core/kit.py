@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import paths
+import pack_update
 
 import profile_presets
 
@@ -302,23 +303,17 @@ def _seed_ats_targets(home):
 
 
 def install(data, home):
-    home = Path(home).expanduser().absolute()
-    if any(p.is_symlink() for p in (home, *home.parents)):
-        raise ValueError('설치 경로에 심볼릭 링크가 있습니다.')
-    home.mkdir(parents=True, exist_ok=True)
-    if os.name == 'posix':
-        os.chmod(home, 0o700)
-    managed = {home / 'outbound-profile.json': json.dumps(data, ensure_ascii=False, indent=2) + '\n'}
-    for src in sorted((ROOT / 'pack').rglob('*')):
-        if src.is_file() and '__pycache__' not in src.parts and src.suffix != '.pyc':
-            managed[home / src.relative_to(ROOT / 'pack')] = src.read_text(encoding='utf-8')
-    for path, content in managed.items():
-        if any(p.is_symlink() for p in (path, *path.parents)):
-            raise ValueError('설치 대상 링크는 지원하지 않습니다.')
-        if path.exists() and path.read_text(encoding='utf-8') != content:
-            raise ValueError(f'기존 변경을 보존했습니다: {path}')
-    for path, content in managed.items():
-        preserve_write(path, content, private=(path.name == 'outbound-profile.json'))
+    home = paths.normalize_home(home)
+    profile_files = ('outbound-profile.json', 'sales-profile.json', 'sender-profile.json',
+                     'do-not-contact.txt', 'ats-targets.json')
+    for name in profile_files:
+        path = home / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f'기존 설정 파일 형식을 확인하세요 · {name}')
+    pack_update.print_report(pack_update.update(home, pack=ROOT / 'pack', seed_vault=True))
+    profile = home / 'outbound-profile.json'
+    if not profile.exists():
+        preserve_write(profile, json.dumps(data, ensure_ascii=False, indent=2) + '\n', private=True)
     _seed_sales_profile(data, home)
     _seed_sender_profile(data, home)
     _seed_dnc(data, home)
@@ -449,14 +444,16 @@ def main():
     parser.add_argument('--output', default=str(ROOT / 'output'))
     args = parser.parse_args()
     try:
-        args.home = str(paths.normalize_home(args.home))
         if args.action == 'wizard':
             webbrowser.open((ROOT / 'wizard.html').as_uri())
             print('입력 화면을 열었습니다. setup.json을 이 키트 폴더에 저장하세요.')
         elif args.action in ('model', 'chat', 'gateway', 'doctor'):
+            args.home = str(paths.normalize_home(args.home))
             return hermes(args.home, ['gateway', 'run'] if args.action == 'gateway' else [args.action])
         else:
             data = load(args.config)
+            if args.action in ('setup', 'install', 'connect'):
+                args.home = str(paths.normalize_home(args.home or data.get('install_home') or None))
             if data.get('install_location') == 'remote' and args.action != 'validate':
                 raise ValueError('원격 서버 설정을 이 컴퓨터에 적용하지 않습니다. installer.py plan과 server_access.py를 먼저 사용하세요.')
             if args.action == 'setup':

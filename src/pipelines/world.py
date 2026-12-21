@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,8 +17,9 @@ import world_partners as partners
 import world_strategy as strategy
 import world_web
 from world_report import valid_source
-from radar_strategy import local_runtime
+from radar_strategy import local_runtime, runtime_label
 from radar_web import public_url
+from search_profile import load_search_profile
 from sources_ats import _norm_company_key as identity
 
 COLLECT = {"canada":america.canada, "epa":america.epa, "een":eu.een, "ted":eu.ted, "cordis":eu.cordis,
@@ -240,7 +240,7 @@ def automate(runtime, profile, restriction=(), limit=4, preview=False):
                         == [(c["id"],c["terms"],c["initial_countries"]) for c in previous["channels"]]):
             return previous
         current = gather(profile,plan,limit=limit,restriction=restriction,preview=preview,
-                         planner="로컬 모델 · "+runtime[1])
+                         planner=runtime_label(runtime))
         if preview or not current["channels"]:
             return current
         try:
@@ -308,19 +308,15 @@ def save_note(root,report):
 
 
 def load_profile(args):
-    path = args.config or Path("setup.json")
-    if not args.config and not path.exists():
-        path=Path(os.getenv("HERMES_HOME","~/.hermes")).expanduser()/"outbound-profile.json"
-    data=json.loads(path.expanduser().read_text(encoding="utf-8-sig")) if path.exists() or args.config else {}
-    if not isinstance(data,dict):
-        raise ValueError
+    data = load_search_profile(args.config)
     if args.product:
         data.update(product=args.product,customer="",value_proposition="")
     if args.customer:
         data["customer"]=args.customer
     if not isinstance(data.get("product"),str) or not data["product"].strip():
         raise ValueError
-    data["customer"]=str(data.get("customer") or "")
+    data["product"]=data["product"].strip()
+    data["customer"]=str(data.get("customer") or "").strip()
     return data
 
 
@@ -332,6 +328,7 @@ def main(argv=None):
     parser.add_argument("--country",action="append",default=[],help="원할 때만 대상 국가를 ISO2로 제한")
     parser.add_argument("--limit",type=int,default=4,help="채널마다 검토할 최대 건수")
     mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--planner",choices=["local"],help="기존 로컬 모델을 명시적으로 사용")
     mode.add_argument("--brief",action="store_true",help="현재 대화 에이전트에 계획 형식 제공")
     mode.add_argument("--strategy",help="대화 에이전트가 작성한 JSON 파일 또는 표준 입력 -")
     mode.add_argument("--review",type=Path,help="검토 전 결과 JSON")
@@ -373,6 +370,8 @@ def main(argv=None):
             except FAILURES:
                 parser.error("조사 경로·국가·검색어 형식을 확인하세요. --brief에서 형식을 볼 수 있습니다.")
         else:
+            if args.planner != "local":
+                parser.error("현재 AI 대화에서 AGENT-QUICKSTART.md로 조사하세요. 터미널에서는 find --ai codex 또는 find --ai claude를 사용하세요. 기존 로컬 모델은 --planner local로 실행합니다.")
             try:
                 with local_runtime() as runtime:
                     result=automate(runtime,profile,restriction,args.limit,args.plan)
