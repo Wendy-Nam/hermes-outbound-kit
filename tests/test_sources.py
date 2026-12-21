@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 import urllib.error
 
@@ -234,6 +235,23 @@ class TestSourcesCrawlers(unittest.TestCase):
         merged = next(r for r in res.records if "알파데이터" in r["company"])
         self.assertIn("Snowflake", merged["stack"])
         self.assertTrue(any("saramin" in e.lower() for e in res.errors))
+
+    def test_import_typed_procurement_csv(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "tenders.csv"
+            path.write_text(
+                "기관명,공고명,공고번호,링크\n"
+                "예시구청,체육센터 장비 구매,EX-001,https://example.org/tenders/EX-001\n",
+                encoding="utf-8-sig",
+            )
+            result = sources.import_typed(str(path), "auto", "procurement", NOW)
+
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(len(result.records), 1)
+        self.assertEqual(result.records[0]["record_type"], "procurement")
+        self.assertEqual(result.records[0]["company"], "예시구청")
+        self.assertEqual(result.records[0]["title"], "체육센터 장비 구매")
+        self.assertEqual(result.records[0]["url"], "https://example.org/tenders/EX-001")
 
     def test_g2b_tender_normalization_and_missing_key(self):
         payload = {

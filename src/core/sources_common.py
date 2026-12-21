@@ -423,6 +423,57 @@ def load_fixture(path: str) -> tuple[str, Any, str | None]:
 
 
 
+def read_job_rows(path: str, format_name: str = "auto") -> tuple[str, list[Any] | None, str | None]:
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as exc:
+        return "failed", None, f"job file read failed: {exc}"
+    if len(raw) > MAX_RESPONSE_BYTES:
+        return "invalid_response", None, f"job file exceeded {MAX_RESPONSE_BYTES} bytes"
+    fmt = format_name
+    if fmt == "auto":
+        fmt = "csv" if Path(path).suffix.lower() == ".csv" else "json"
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return "invalid_response", None, "job file must be UTF-8 or UTF-8 with BOM"
+    if fmt == "csv":
+        try:
+            reader = csv.DictReader(io.StringIO(text))
+            if not reader.fieldnames:
+                return "invalid_response", None, "CSV has no header row"
+            return "ok", list(reader), None
+        except csv.Error as exc:
+            return "invalid_response", None, f"CSV parse failed: {exc}"
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return "invalid_response", None, f"JSON parse failed at line {exc.lineno}"
+    if isinstance(data, dict):
+        rows = data.get("records", data.get("items", data.get("postings")))
+        # Older reviewed reports kept the deadline only on the evidence row.
+        channels = data.get("channels")
+        if data.get("review_state") == "reviewed" and isinstance(rows, list) and isinstance(channels, list):
+            deadlines = {}
+            for channel in channels:
+                if not isinstance(channel, dict) or channel.get("id") != "jobs":
+                    continue
+                for row in channel.get("rows") or []:
+                    if isinstance(row, dict) and row.get("deadline_at"):
+                        evidence_url = canonical_url(row.get("evidence_url"))
+                        if evidence_url:
+                            deadlines[evidence_url] = row["deadline_at"]
+            rows = [
+                {**row, "deadline_at": deadlines.get(canonical_url(row.get("url")))}
+                if isinstance(row, dict) and not row.get("deadline_at") else row
+                for row in rows
+            ]
+        data = rows
+    if not isinstance(data, list):
+        return "invalid_response", None, "job JSON must be a list or contain records/items/postings"
+    return "ok", data, None
+
+
 # ---------------------------------------------------------------------------
 # Typed Imports (Funding, Procurement, Overseas Partner)
 # ---------------------------------------------------------------------------
