@@ -1,31 +1,18 @@
 # Hermes Outbound Kit 실전 사용 매뉴얼
 
-처음 설치한다면 [설치와 첫 실행](START.md)부터 따라 하세요. 설치가 끝나면 제품 설명만으로 국내외 후보를 찾거나, 이미 발견한 공공사업의 예산과 공고를 대조할 수 있습니다. 기존 채용·입찰 수집과 초안·답장 관리도 아래에서 안내합니다.
+[처음으로](../README.md) · [단계별 사용 가이드](README.md) · [설치와 첫 조사](START.md) · [API 키 등록](SERVICES.md#keys)
 
-키트 폴더에서 명령을 실행합니다. Python 3.11 이상을 사용하세요. Windows에서는 `python3` 대신 `py -3`을 사용합니다.
+이 페이지는 터미널에서 기능을 직접 실행할 때 쓰는 참고서입니다. AI 채팅에서 시작하려면 [단계별 요청문](README.md)을 사용하세요.
 
-## 1. 시작 전 준비물 & 외부 API 키 정리
+## 1. 실행 전 준비
 
-- **필수**: Python 3.11 이상 (`python3 --version`으로 확인, Windows는 `py -3 --version`)
-- **권장**: [Obsidian](https://obsidian.md) (결과 파이프라인과 초안을 한눈에 보고 수정할 때 사용)
-- **선택 (필요한 기능만 골라 `~/.hermes-outbound/.env`에 API 키 추가)**:
+[키트 폴더에서 터미널을 열고](START.md#python-확인) Python 3.11 이상인지 확인하세요. Windows에서는 아래 명령의 `python3`을 `py -3`으로 바꾸세요. 설치 폴더를 직접 지정하는 예시에서는 `~/.hermes-outbound`를 현재 사용하는 폴더로 바꾸세요.
 
-| 사용하려는 기능 | 권장 설정 (무료 우선) | 없으면 어떻게 되나요? |
-|---|---|---|
-| **JS/SPA 웹사이트 렌더링** (React·Next 홈페이지, 동적 대리점 목록) | **무료 오픈소스 Crawl4AI** (`pip install crawl4ai && crawl4ai-setup` 또는 로컬 Docker `CRAWL4AI_BASE_URL=http://127.0.0.1:11235`) → 로컬 Playwright → 선택 `FIRECRAWL_API_KEY` | 유료 API 없이 무료 로컬 렌더러를 우선 사용하며, 아무것도 없으면 일반 정적 HTML만 추출하고 설치 안내를 표시합니다 |
-| **이미지 공고 · 스캔 브로셔 인식** (사람인·잡코리아 이미지 JD, `.png/.jpg` 소개서) | 무료 로컬 `tesseract` 설치 또는 `OPENAI_API_KEY` / `OPENROUTER_API_KEY` | 이미지 URL만 수집하고 텍스트는 지어내지 않은 채 설치 안내를 표시합니다 |
-| **LinkedIn 회사·담당자 자동 소싱** | `APIFY_TOKEN` | 무료 Boolean X-Ray 검색 쿼리 + Sales Navigator CSV 가져오기로 동작합니다 |
-| **나라장터(G2B) 실시간 조회** | `DATA_GO_KR_API_KEY` | 공공데이터포털 무료 키. 없으면 샘플/파일 모드로 테스트할 수 있습니다 |
-| **허용 소스 전용 프록시** | `WEBSHARE_API_KEY` | 일반 직접 HTTPS 요청으로 동작합니다 (로그인·CAPTCHA 우회는 절대 하지 않습니다) |
-| **고속 채점·초안 검수 (TypeSafe AI Jev)** | `TYPESAFE_API_KEY` (또는 `JEV_API_KEY`) | 로컬 결정론적 규칙 엔진으로 100% 동작합니다 |
-| **음성 인식(STT) / OAuth 앱 연동** | `GROQ_API_KEY`, `COMPOSIO_CONSUMER_KEY` | 텍스트 기반 워크플로와 Obsidian 볼트만으로 정상 동작합니다 |
+기본 공개 자료 조사에는 별도 API 키가 필요 없습니다. [기능별 준비물과 API 키](SERVICES.md)에서 추가로 쓸 도구를 확인하세요.
 
-> **중요**: 모든 API 키와 비밀번호는 `setup.json`이나 `wizard.html`에 넣지 않고, 내 컴퓨터의 `~/.hermes-outbound/.env` 파일에만 저장합니다.
-> 키 연결 상태는 `python3 outbound.py services status --config setup.json --home ~/.hermes-outbound`로 언제든 확인할 수 있습니다.
+<a id="profile-tools"></a>
 
----
-
-## 2. 1단계: 내 영업 직군에 맞게 초기 세팅하기
+## 2. 제품과 영업 대상 설정하기
 
 가장 편한 방법 하나를 골라 `setup.json`을 만드세요.
 
@@ -74,7 +61,7 @@ python3 outbound.py profile style --mbox ~/Downloads/Sent.mbox --config setup.js
 
 ---
 
-## 3. 2단계: 설치 및 첫 샘플 실행 확인
+## 3. 설치와 연습 실행
 
 먼저 외부 로그인이나 비용 없이 오프라인으로 설치와 결과물 흐름을 확인합니다.
 
@@ -83,7 +70,7 @@ python3 outbound.py profile style --mbox ~/Downloads/Sent.mbox --config setup.js
 python3 outbound.py setup --config setup.json --offline --no-launch
 ```
 
-완료되면 출력의 `vault` 폴더를 엽니다. 기본 설정은 `~/Documents/Hermes-GTM`입니다. Obsidian에서는 “폴더를 볼트로 열기”를 사용하세요. 엔진과 대화 모델은 [설치 가이드 3번](START.md)에서 연결합니다.
+완료되면 출력의 `vault` 폴더를 엽니다. 기본 설정은 `~/Documents/Hermes-GTM`입니다. Obsidian에서는 “폴더를 볼트로 열기”를 사용하세요. 엔진과 대화 모델은 [새 Hermes 설치 안내](START.md#hermes-install)에서 연결합니다.
 - `Dashboard.md`: 전체 실행 현황 요약
 - `GTM/Pipeline.md`: 영업 파이프라인 표 (지금 콜 / 콜 예약 / 너처링 / 리서치 필요)
 - `GTM/Accounts/<회사>.md`: 내가 `status`나 `## 사람 메모`를 수정해도 다음 실행 때 덮어쓰지 않고 보존됩니다.
@@ -147,6 +134,8 @@ PDF를 읽으려면 Poppler의 `pdftotext`가 필요합니다. `public auto`는 
 대화 에이전트가 제품과 고객을 바탕으로 국가, 채널, 검색어를 정합니다. `overseas discover`의 공개 원문 경로는 14개이며, Clay·Apollo·LinkedIn·Apify 계정과 수집 API 키 없이 실행할 수 있습니다. 수출용 실물 제품은 공급 모집이나 수입 이력, 앱은 플랫폼 구축사와 도입 사례를 우선 볼 수 있습니다.
 
 보고서에서 마감이 남은 요청과 유통·구축·실증 후보를 구분해 읽으세요. 과거 수입 기록이나 시설 등록은 현지 수요를 더 확인할 자료입니다. 에이전트에게 원문과 검토 이유를 함께 요청하세요. 로그인한 Codex CLI 또는 Claude Code CLI에서는 `find --ai codex` 또는 `find --ai claude`로 국내와 해외를 함께 조사할 수 있습니다. [해외영업 사용법](WORLD.md) · [원문 채널별 사례](OVERSEAS-SIGNALS.md)
+
+<a id="lead-tools"></a>
 
 ## 5. 특정 채널을 직접 실행하기
 
@@ -222,6 +211,8 @@ python3 outbound.py overseas --mode distributor \
 - 결과 JSON에는 발굴된 해외 기업들의 의사결정자를 LinkedIn/Apify로 바로 찾을 수 있는 `linkedin_handoff`도 함께 포함됩니다.
 
 ---
+
+<a id="message-tools"></a>
 
 ## 6. 발송 전 검수 · 답장 분석 · 미팅 · 도메인 점검
 
