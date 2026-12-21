@@ -1,132 +1,36 @@
-# Obsidian 영업 노트 설정
-
-처음에는 `CRM Board.md`에서 후보를 선택하세요. `CRM/Organizations`에 등록한 기관·회사 카드에서는 근거 노트를 열 수 있습니다. 담당자별 기록은 `LinkedIn`, 미팅 준비와 후속 메일은 `Meetings`에 있습니다.
-
-이 기능은 Obsidian의 기본 Markdown 링크만 사용합니다. Dataview 등 community plugin은 필요하지
-않으며 Obsidian GUI를 자동 설치하지 않습니다. `python3 outbound.py vault`는 노트와 실행 receipt를 만들 뿐,
-메일이나 DM을 보내지 않습니다.
-
-## 1. 볼트 초기화 · 무결성 감사 · Kanban 동기화
-
-macOS/Linux:
-
-```sh
-python3 outbound.py vault init --vault "$HOME/Documents/Hermes-GTM"
-python3 outbound.py crm knowledge --config setup.json --vault "$HOME/Documents/Hermes-GTM"
-python3 outbound.py vault audit --vault "$HOME/Documents/Hermes-GTM"
-```
-
-Windows PowerShell:
-
-```powershell
-py -3 outbound.py vault init --vault "$HOME\Documents\Hermes-GTM"
-py -3 outbound.py vault audit --vault "$HOME\Documents\Hermes-GTM"
-```
-
-이미 파일이 있는 디렉터리를 사용할 수 있지만, 러너는 자신의 marker가 없는 동일 경로 파일을
-덮어쓰지 않습니다. 심볼릭 링크 대상도 거부합니다.
-
-## 2. 합성 fixture로 흐름 확인
-
-```sh
-python3 outbound.py vault run --vault "$HOME/Documents/Hermes-GTM"
-python3 outbound.py vault status --vault "$HOME/Documents/Hermes-GTM"
-```
-
-`--input`을 생략하면 `pack/vault/seed/normalized-records.json`의 합성 데이터만 사용합니다.
-생성되는 Draft는 규칙 기반 문구 템플릿이며 실제 AI 생성 결과가 아닙니다.
-
-## 3. 실제 수집기의 정규화 결과 연결
-
-```sh
-python3 outbound.py vault run \
-  --vault "$HOME/Documents/Hermes-GTM" \
-  --input output/job-postings.json
-```
-
-입력은 다음 source envelope이어야 합니다.
-
-```json
-{
-  "status": "ok",
-  "source": "adapter-name",
-  "records": [
-    {
-      "schema_version": "outbound-source/v1",
-      "record_type": "job_posting",
-      "source": "adapter-name",
-      "source_id": "stable-source-id",
-      "company": "확인된 회사명",
-      "company_candidate": "원문 후보명",
-      "company_confidence": "confirmed",
-      "title": "공개 신호 제목",
-      "url": "https://public.example/item",
-      "published_at": "2026-10-13T09:00:00+09:00",
-      "stack": ["example"],
-      "evidence": {
-        "source": "adapter-name",
-        "url": "https://public.example/item",
-        "source_id": "stable-source-id",
-        "retrieved_at": "2026-10-13T10:00:00+09:00",
-        "raw_sha256": "64자리 sha256"
-      }
-    }
-  ],
-  "errors": []
-}
-```
-
-`empty`는 정상적인 0건 관측으로 receipt에 남지만 완료 workflow가 되지 않습니다. `blocked`,
-`failed`, `invalid_response`도 오류를 보존하고 Account/Draft를 만들지 않습니다. `company`가 null인
-레코드는 회사 식별 단계에서 멈추며, 후보명을 사람이 확인한 새 source envelope이 필요합니다.
+# Obsidian에서 영업 기록 보기
 
 <a id="open"></a>
 
-## 4. Obsidian에서 열기
+## 영업 폴더 열기
 
-- macOS: Obsidian을 공식 사이트에서 설치한 뒤 **Open folder as vault**로 위 폴더를 선택합니다.
-- Windows: Obsidian 공식 설치 프로그램 또는 Microsoft Store판을 설치한 뒤 **Open folder as vault**를
-  선택합니다.
-- Linux server: GUI 설치는 필요 없습니다. 볼트는 Markdown 산출물 폴더로 사용하고, 필요한 경우
-  별도 동기화 절차로 desktop Obsidian에서 엽니다.
+Obsidian에서 **Open folder as vault**를 눌러 키트가 알려 준 영업 폴더를 선택합니다. 기본 폴더는 문서 폴더의 `Hermes-GTM`입니다. 서버에서는 Markdown 파일로 보관하고 필요할 때 PC에 옮겨서 엽니다.
 
-설치 파일의 서명/TLS/OS 보안 경고를 우회하지 마세요.
+| 파일 또는 폴더 | 확인할 내용 |
+|---|---|
+| `CRM Board.md` | 단계별 후보와 원문 근거 |
+| `CRM/Organizations` · `LinkedIn` | 기관·회사 카드와 담당자별 연락 기록 |
+| `GTM/Pipeline.md` | 회사별 영업 기회와 메시지 초안 |
+| `Meetings` | 미팅 준비 자료와 후속 메일 |
+| `Dashboard.md` | 실행 결과와 다음 작업 |
 
-## 5. 단계별 산출물
+위키링크는 Obsidian 기본 기능으로 열 수 있습니다.
 
-1. `Inbox/Brief.md`: 사람이 제품·고객·제외 조건을 작성합니다. 각 run의 source 후보는
-   machine-owned `Inbox/run-*-source.md`에 staging되며, 회사가 미확정이면 여기서 다음 작업을 안내합니다.
-2. `Accounts/*.md`: 확인된 회사의 stable ID와 다음 문서 링크.
-3. `Evidence/*.md`: source URL/ID, 수집 시각, raw digest 등 provenance.
-4. `Scores/*.md`: 현재는 evidence field coverage만 계산합니다. 구매 가능성 점수가 아닙니다.
-5. `Drafts/*.md`: evidence를 인용한 규칙 기반 초안 템플릿과 content hash.
-6. `Review/*.md`: 사람 소유 승인 노트. 러너가 덮어쓰지 않습니다.
-7. `Runs/*.md`: source 상태, 각 단계 결과, 다음 작업과 입력 digest receipt.
-8. `Dashboard.md`: 모든 산출물 링크, 상태, 다음 작업.
+## 폴더를 만들거나 점검할 때
 
-## 6. 승인과 해시 무효화
+키트 폴더의 터미널에서 실행합니다. 아래 폴더 이름은 원하는 이름으로 바꿀 수 있습니다. Windows에서는 `python3` 대신 `py -3`을 씁니다.
 
-Review 노트에서 내용을 검토한 뒤 다음 두 frontmatter 값을 직접 바꿉니다.
-
-```yaml
-decision: approved
-approved_draft_hash: "Draft 노트의 draft_content_hash"
+```sh
+python3 outbound.py vault init --vault ./sales-notes
+python3 outbound.py vault audit --vault ./sales-notes
 ```
 
-둘이 일치해야 승인입니다. 같은 account의 source 내용이 바뀌어 Draft hash가 달라지면 status/run은
-`invalidated`로 보고합니다. 변경된 문구를 다시 검토하고 새 hash를 복사해야 합니다. `rejected`도
-명시적으로 기록할 수 있습니다. 승인 여부와 무관하게 자동 발송은 없습니다.
+`python3 outbound.py vault run --vault ./sales-notes`로 연습용 데이터와 규칙 기반 초안을 확인할 수 있습니다. 수집기 JSON으로 바꾸려면 `--input output/job-postings.json`을 붙이세요. [입력 형식 예시](../pack/vault/seed/normalized-records.json)
 
-## 7. 소유권과 재실행
+회사가 확인된 자료만 `Accounts`, `Evidence`, `Scores`, `Drafts`에 반영됩니다. `Runs`에서 결과 없음, 수집 오류, 회사 확인 대기를 구분합니다. 점수는 근거 항목의 충실도를 나타냅니다.
 
-- `Inbox`와 `Review`는 사람이 소유하며 create-only입니다.
-- 생성 노트는 첫 줄의 machine-owned marker가 있는 경우에만 갱신됩니다.
-- 생성 노트의 `user-notes` 블록 안에 쓴 내용은 재실행해도 보존됩니다.
-- 동일한 입력은 같은 run/account/evidence ID를 사용하므로 중복 노트를 만들지 않습니다.
-- marker가 사라졌거나 경로가 파일/심볼릭 링크로 바뀌면 안전하게 중단합니다.
+## 초안 검토와 사용자 메모
 
-## GTM 파이프라인 노트
-
-`account-crm`, `signal-outreach-draft` 스킬은 같은 볼트의 `GTM/` 폴더에 계정·초안·파이프라인 노트를 씁니다.
-계정 노트의 `status` 속성과 `## 사람 메모`, 초안 노트의 `review` 속성은 사람이 Obsidian에서 바꾸며,
-다시 채점해도 유지됩니다. 자세한 위치는 [포함된 스킬](reference/SKILLS.md)을 보세요.
+- `Review` 노트에서 `decision`을 `approved`로 바꾸고, `approved_draft_hash`에 Draft의 `draft_content_hash`를 복사합니다. 초안이 바뀌면 새로 검토합니다. 반려는 `rejected`로 기록합니다. 발송은 직접 합니다.
+- `Inbox/Brief.md`와 `Review`는 사람이 관리합니다. 자동 생성 노트에 쓰는 개인 메모는 `user-notes` 영역에 남기세요. GTM 계정은 `status`와 `## 사람 메모`, GTM 초안은 `review` 속성을 수정할 수 있습니다.
+- 같은 입력으로 다시 실행하면 기존 결과를 재사용합니다. 키트가 만든 것으로 확인된 노트만 갱신하며, 같은 경로의 사용자 파일이나 심볼릭 링크를 만나면 중단합니다.

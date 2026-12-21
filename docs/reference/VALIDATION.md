@@ -50,7 +50,7 @@
 Temporary installer smoke under `/tmp/outbound-final-KALk5l` found Hermes missing, installed the isolated
 pack and ran the three-record synthetic sample. Unselected features were skipped, not marked connected.
 Re-run with current helpers for current receipts; temporary paths belong only to this cloud instance.
-Source→vault integration commands/outcomes are documented in [DEMO.md](docs/DEMO.md).
+Source→vault integration commands/outcomes are documented in [DEMO.md](DEMO.md).
 Draft templates are deterministic, not model-generated.
 
 ## Still requires real-device/account verification
