@@ -53,6 +53,7 @@ COMMANDS: dict[str, tuple[str, list[str], str]] = {
     "g2b": ("g2b_monitor", [], "나라장터 발주계획·사전규격·입찰공고 기준선 차분 감시 & 잡음 제외"),
     "lens": ("public_data_lens", [], "공공데이터 렌즈(Public Data Lens) 무료無인증 MCP 연결 & 9.6만 데이터셋·활용계획(plan-data) 탐색"),
     "linkedin": ("linkedin_outbound", [], "LinkedIn ICP -> Apify 회사·담당자 소싱 -> 워밍업·300자 DM"),
+    "buyers": ("buyers", [], "한국산 수입 기록과 공식 사이트에서 실물 제품 바이어·담당자·제안 메일 찾기"),
     "world": ("world", [], "제품 설명으로 해외 국가·조사 채널 선택과 실제 원문 검토"),
     "overseas": ("distributor_finder", [], "해외 B2B 엔드유저(--mode end_user) & 대리점(--mode distributor) 발굴"),
     "intel": ("market_intel", [], "경쟁사 역추적 마켓 인텔리전스 원장 & 비슷한 타깃 발굴 큐"),
@@ -114,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         _print_help()
         return 0
     cmd, rest = args[0], args[1:]
+    if cmd == "overseas" and rest[:1] == ["buyers"]:
+        cmd, rest = "buyers", rest[1:]
     if cmd == "overseas" and rest[:1] == ["discover"]:
         cmd, rest = "world", rest[1:]
     if cmd == "smoke":

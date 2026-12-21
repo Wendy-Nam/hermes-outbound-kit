@@ -34,7 +34,11 @@ def public_url(url: str, *, resolve: bool = False) -> bool:
         return False
 
 
-def fetch(url: str, *, max_bytes: int = 16777216) -> bytes:
+def fetch(url: str, *, max_bytes: int = 16777216, same_host: bool = False) -> bytes:
+    if same_host:
+        if not public_url(url):
+            raise ValueError("공개 HTTPS 주소 확인 실패")
+        source_host = (urlparse.urlsplit(url).hostname or "").removeprefix("www.")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     for _ in range(5):
         if not public_url(url, resolve=True):
@@ -51,7 +55,11 @@ def fetch(url: str, *, max_bytes: int = 16777216) -> bytes:
         except urllib.error.HTTPError as exc:
             with exc:
                 if exc.code in (301, 302, 303, 307, 308) and exc.headers.get("Location"):
-                    url = urlparse.urljoin(url, exc.headers["Location"])
+                    redirect = urlparse.urljoin(url, exc.headers["Location"])
+                    if same_host and (not public_url(redirect) or
+                                      (urlparse.urlsplit(redirect).hostname or "").removeprefix("www.") != source_host):
+                        raise ValueError("공식 사이트 밖으로 이동하는 주소") from None
+                    url = redirect
                     continue
                 raise ValueError(f"HTTP {exc.code}") from None
         except OSError:
